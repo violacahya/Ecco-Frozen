@@ -76,6 +76,7 @@ export default function InventoryPage() {
 
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<StockFilter>("Semua");
+  const [movementFilter, setMovementFilter] = useState<"semua" | "masuk" | "keluar">("semua");
   const [restockTarget, setRestockTarget] = useState<FrozenProduct | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<FrozenProduct | null>(null);
@@ -321,12 +322,31 @@ export default function InventoryPage() {
         <section className="panel inv-history">
           <div className="panel-head">
             <div>
-              <h3 className="panel-title">Riwayat Barang Masuk</h3>
+              <h3 className="panel-title">Riwayat Pergerakan Stok</h3>
               <p className="panel-subtitle">
-                Catatan restock terakhir agar stok freezer mudah diaudit.
+                Barang masuk dari supplier dan barang keluar karena penjualan/pesanan mitra.
               </p>
             </div>
-            <span className="panel-badge">{restockLog.length} catatan</span>
+            <div className="pos-tabs" role="tablist" aria-label="Filter pergerakan stok">
+              {(
+                [
+                  ["semua", "Semua"],
+                  ["masuk", "Masuk"],
+                  ["keluar", "Keluar"],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  role="tab"
+                  aria-selected={movementFilter === key}
+                  className={cn("pos-tab", movementFilter === key && "pos-tab-active")}
+                  onClick={() => setMovementFilter(key)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
 
           <div className="table-wrap">
@@ -335,6 +355,7 @@ export default function InventoryPage() {
                 <tr>
                   <th>Waktu</th>
                   <th>Produk</th>
+                  <th>Tipe</th>
                   <th className="cell-right">Jumlah</th>
                   <th className="cell-right">Harga Beli</th>
                   <th>Catatan / Surat Jalan</th>
@@ -342,25 +363,50 @@ export default function InventoryPage() {
                 </tr>
               </thead>
               <tbody>
-                {restockLog.slice(0, 6).map((movement) => (
-                  <tr key={movement.id}>
-                    <td className="cell-muted">
-                      {formatMovementTime(movement.createdAt)}
-                    </td>
-                    <td>
-                      <div className="inv-product-cell">
-                        <strong>{movement.productName}</strong>
-                        <small>{movement.sku}</small>
-                      </div>
-                    </td>
-                    <td className="cell-right cell-strong">+{movement.quantity}</td>
-                    <td className="cell-right cell-muted">
-                      {movement.unitCost ? formatIDR(movement.unitCost) : "—"}
-                    </td>
-                    <td className="inv-history-note">{movement.note || "—"}</td>
-                    <td className="cell-muted">{movement.createdBy}</td>
-                  </tr>
-                ))}
+                {restockLog
+                  .filter(
+                    (movement) =>
+                      movementFilter === "semua" ||
+                      (movement.type ?? "masuk") === movementFilter,
+                  )
+                  .slice(0, 12)
+                  .map((movement) => {
+                    const type = movement.type ?? "masuk";
+                    return (
+                      <tr key={movement.id}>
+                        <td className="cell-muted">
+                          {formatMovementTime(movement.createdAt)}
+                        </td>
+                        <td>
+                          <div className="inv-product-cell">
+                            <strong>{movement.productName}</strong>
+                            <small>{movement.sku}</small>
+                          </div>
+                        </td>
+                        <td>
+                          <span
+                            className={cn(
+                              "badge",
+                              type === "keluar" ? "stock-move-badge-out" : "stock-move-badge-in",
+                            )}
+                          >
+                            {type === "keluar" ? "Keluar" : "Masuk"}
+                          </span>
+                        </td>
+                        <td className="cell-right cell-strong">
+                          <span className={type === "keluar" ? "stock-move-out" : "stock-move-in"}>
+                            {type === "keluar" ? "−" : "+"}
+                            {movement.quantity}
+                          </span>
+                        </td>
+                        <td className="cell-right cell-muted">
+                          {movement.unitCost ? formatIDR(movement.unitCost) : "—"}
+                        </td>
+                        <td className="inv-history-note">{movement.note || "—"}</td>
+                        <td className="cell-muted">{movement.createdBy}</td>
+                      </tr>
+                    );
+                  })}
               </tbody>
             </table>
           </div>

@@ -4,14 +4,14 @@ import { useMemo, useState } from "react";
 import { AppShell } from "@/components/app-shell";
 import { Avatar, EmptyState, Modal } from "@/components/ui";
 import { useToast } from "@/components/toast";
-import { useApp } from "@/lib/app-context";
+import { useApp, orderLinesOf } from "@/lib/app-context";
 import {
   ORDER_STATUS_LABEL,
   PAYMENT_METHOD_LABEL,
   type Order,
   type OrderStatus,
 } from "@/lib/types";
-import { formatDate, formatIDR, relativeTime } from "@/lib/utils";
+import { formatDate, formatIDR, relativeTime, cn } from "@/lib/utils";
 import {
   AlertIcon,
   BoxIcon,
@@ -63,14 +63,24 @@ export default function OrdersPage() {
   );
 
   const changeStatus = (order: Order, next: OrderStatus) => {
-    updateOrderStatus(order.id, next);
+    const result = updateOrderStatus(order.id, next);
+    if (!result.ok) {
+      toast(result.error ?? "Status pesanan tidak dapat diubah.", "error");
+      return;
+    }
     toast(`Status pesanan "${order.product}" diubah ke ${ORDER_STATUS_LABEL[next]}.`, "info");
   };
 
   const handleDelete = () => {
     if (!deleting) return;
+    const restored = deleting.stockStatus === "dipotong";
     deleteOrder(deleting.id);
-    toast(`Pesanan "${deleting.product}" telah dihapus.`, "info");
+    toast(
+      restored
+        ? `Pesanan "${deleting.product}" dihapus dan stoknya dikembalikan ke inventaris.`
+        : `Pesanan "${deleting.product}" telah dihapus.`,
+      "info",
+    );
     setDeleting(null);
   };
 
@@ -152,6 +162,7 @@ export default function OrdersPage() {
               <tbody>
                 {filtered.map((order) => {
                   const customer = customerMap.get(order.customerId);
+                  const lines = orderLinesOf(order);
                   return (
                     <tr key={order.id}>
                       <td>
@@ -169,12 +180,21 @@ export default function OrdersPage() {
                       </td>
                       <td>
                         <div className="order-product-cell">
-                          <span>{order.product}</span>
+                          {lines.map((line, index) => (
+                            <span key={`${order.id}-${index}`}>
+                              {line.productName}
+                              <small>
+                                {line.qty.toLocaleString("id-ID")} {line.unit}
+                              </small>
+                            </span>
+                          ))}
                           {order.notes && <small>{order.notes}</small>}
                         </div>
                       </td>
                       <td className="cell-right cell-strong">
-                        {order.quantity.toLocaleString("id-ID")} kg
+                        {lines.length === 1
+                          ? `${lines[0].qty.toLocaleString("id-ID")} ${lines[0].unit}`
+                          : `${lines.length} produk`}
                       </td>
                       <td>
                         <select
@@ -191,6 +211,11 @@ export default function OrdersPage() {
                             </option>
                           ))}
                         </select>
+                        {order.stockStatus === "dipotong" && (
+                          <span className={cn("order-stock-note", "order-stock-note-ok")}>
+                            Stok terpotong
+                          </span>
+                        )}
                       </td>
                       <td className="cell-muted">{formatDate(order.createdAt)}</td>
                       <td className="cell-muted">{relativeTime(order.updatedAt)}</td>
@@ -308,7 +333,14 @@ export default function OrdersPage() {
             </span>
             <p>
               Pesanan <strong>{deleting.product}</strong> sebanyak{" "}
-              <strong>{deleting.quantity.toLocaleString("id-ID")} kg</strong> akan dihapus permanen.
+              <strong>
+                {orderLinesOf(deleting)
+                  .map((line) => `${line.qty.toLocaleString("id-ID")} ${line.unit}`)
+                  .join(", ")}
+              </strong>{" "}
+              akan dihapus permanen.
+              {deleting.stockStatus === "dipotong" &&
+                " Stok produk pada pesanan ini akan dikembalikan ke inventaris."}
             </p>
           </div>
         )}

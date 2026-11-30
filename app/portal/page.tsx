@@ -6,7 +6,7 @@ import { AppShell } from "@/components/app-shell";
 import { OrderFormModal } from "@/components/order-form-modal";
 import { EmptyState, OrderStatusBadge, StatusBadge } from "@/components/ui";
 import { useToast } from "@/components/toast";
-import { useApp } from "@/lib/app-context";
+import { useApp, orderLinesOf } from "@/lib/app-context";
 import { SEGMENT_LABEL, STATUS_LABEL } from "@/lib/types";
 import { compactIDR, formatDate, formatIDR, relativeTime } from "@/lib/utils";
 import {
@@ -23,9 +23,10 @@ import {
 } from "@/components/icons";
 
 export default function PortalPage() {
-  const { currentUser, currentCustomer, orders } = useApp();
+  const { currentUser, currentCustomer, orders, products, resolvePrice } = useApp();
   const { toast } = useToast();
   const [formOpen, setFormOpen] = useState(false);
+  const [prefillProductId, setPrefillProductId] = useState<string | null>(null);
 
   const myOrders = useMemo(
     () =>
@@ -37,7 +38,10 @@ export default function PortalPage() {
 
   const stats = useMemo(() => {
     const active = myOrders.filter((order) => order.status !== "selesai");
-    const volume = myOrders.reduce((sum, order) => sum + order.quantity, 0);
+    const volume = myOrders.reduce(
+      (sum, order) => sum + orderLinesOf(order).reduce((total, line) => total + line.qty, 0),
+      0,
+    );
     return {
       total: myOrders.length,
       active: active.length,
@@ -67,7 +71,14 @@ export default function PortalPage() {
       title="Beranda Mitra"
       subtitle={`Selamat datang di portal pelanggan Ecco Frozen, ${currentCustomer.company}.`}
       actions={
-        <button type="button" className="btn btn-primary" onClick={() => setFormOpen(true)}>
+        <button
+          type="button"
+          className="btn btn-primary"
+          onClick={() => {
+            setPrefillProductId(null);
+            setFormOpen(true);
+          }}
+        >
           <PlusIcon size={18} />
           Ajukan Pesanan
         </button>
@@ -133,9 +144,9 @@ export default function PortalPage() {
           </div>
           <p className="stat-label">Total Volume</p>
           <p className="stat-value">
-            {stats.volume.toLocaleString("id-ID")} <small className="stat-unit">kg</small>
+            {stats.volume.toLocaleString("id-ID")} <small className="stat-unit">unit</small>
           </p>
-          <p className="stat-foot">Akumulasi seluruh pesanan</p>
+          <p className="stat-foot">Akumulasi seluruh pesanan (semua satuan)</p>
         </article>
 
         <article className="stat-card">
@@ -172,20 +183,30 @@ export default function PortalPage() {
             />
           ) : (
             <ul className="order-list">
-              {myOrders.slice(0, 4).map((order) => (
-                <li key={order.id} className="order-list-item">
-                  <span className="order-list-icon">
-                    <BoxIcon size={18} />
-                  </span>
-                  <div className="order-list-main">
-                    <strong>{order.product}</strong>
-                    <small>
-                      {order.quantity.toLocaleString("id-ID")} kg · {relativeTime(order.createdAt)}
-                    </small>
-                  </div>
-                  <OrderStatusBadge status={order.status} />
-                </li>
-              ))}
+              {myOrders.slice(0, 4).map((order) => {
+                const lines = orderLinesOf(order);
+                return (
+                  <li key={order.id} className="order-list-item">
+                    <span className="order-list-icon">
+                      <BoxIcon size={18} />
+                    </span>
+                    <div className="order-list-main">
+                      <strong>
+                        {lines.length === 1
+                          ? lines[0].productName
+                          : `${lines[0].productName} +${lines.length - 1} produk`}
+                      </strong>
+                      <small>
+                        {lines.length === 1
+                          ? `${lines[0].qty.toLocaleString("id-ID")} ${lines[0].unit}`
+                          : `${lines.reduce((sum, line) => sum + line.qty, 0).toLocaleString("id-ID")} unit`}{" "}
+                        · {relativeTime(order.createdAt)}
+                      </small>
+                    </div>
+                    <OrderStatusBadge status={order.status} />
+                  </li>
+                );
+              })}
             </ul>
           )}
         </article>
@@ -248,6 +269,72 @@ export default function PortalPage() {
         </article>
       </section>
 
+      <section className="panel">
+        <div className="panel-head">
+          <div>
+            <h3 className="panel-title">Katalog Stok Tersedia</h3>
+            <p className="panel-subtitle">
+              Sisa stok real-time. Harga yang tampil sudah termasuk harga khusus mitra Anda.
+            </p>
+          </div>
+          <span className="panel-badge">{products.length} produk</span>
+        </div>
+
+        {products.length === 0 ? (
+          <EmptyState
+            icon={<StoreIcon size={26} />}
+            title="Katalog belum tersedia"
+            description="Tim Ecco Frozen belum menambahkan produk ke katalog."
+          />
+        ) : (
+          <div className="portal-catalog">
+            {[...products]
+              .sort((a, b) => b.stock - a.stock)
+              .map((product) => {
+                const out = product.stock <= 0;
+                const low = !out && product.stock < 10;
+                return (
+                  <article
+                    key={product.id}
+                    className={`portal-product ${out ? "portal-product-out" : ""}`}
+                  >
+                    <div className="portal-product-top">
+                      <span className="portal-product-cat">{product.category}</span>
+                      <span
+                        className={`portal-stock ${
+                          out ? "portal-stock-out" : low ? "portal-stock-low" : "portal-stock-ok"
+                        }`}
+                      >
+                        {out ? "Stok habis" : `Sisa ${product.stock} ${product.unit}`}
+                      </span>
+                    </div>
+                    <strong className="portal-product-name">{product.name}</strong>
+                    <small className="portal-product-desc">{product.description}</small>
+                    <div className="portal-product-foot">
+                      <span className="portal-product-price">
+                        {formatIDR(resolvePrice(product, currentCustomer.id))}
+                        <small>/{product.unit}</small>
+                      </span>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        disabled={out}
+                        onClick={() => {
+                          setPrefillProductId(product.id);
+                          setFormOpen(true);
+                        }}
+                      >
+                        <PlusIcon size={15} />
+                        Pesan
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
+          </div>
+        )}
+      </section>
+
       <section className="panel support-panel">
         <div>
           <span className="support-icon">
@@ -280,10 +367,15 @@ export default function PortalPage() {
       <OrderFormModal
         open={formOpen}
         customerId={currentCustomer.id}
-        onClose={() => setFormOpen(false)}
+        initialProductId={prefillProductId}
+        onClose={() => {
+          setFormOpen(false);
+          setPrefillProductId(null);
+        }}
         onSaved={(product) => {
           setFormOpen(false);
-          toast(`Pesanan "${product}" berhasil dikirim ke tim Ecco Frozen.`);
+          setPrefillProductId(null);
+          toast(`Pesanan "${product}" berhasil dikirim ke tim Ecco Frozen dan stok telah dipotong.`);
         }}
       />
     </AppShell>

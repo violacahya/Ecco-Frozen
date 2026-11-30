@@ -20,9 +20,12 @@ import type {
   FrozenProduct,
   Order,
   OrderInput,
+  OrderLine,
   OrderStatus,
   PosTransactionInput,
   Session,
+  StockActionResult,
+  StockIssue,
   StockMovement,
   Supplier,
   SupplierInput,
@@ -93,6 +96,98 @@ interface LoginResult {
   user?: User;
 }
 
+/**
+ * Menggabungkan permintaan beberapa baris untuk produk yang sama agar
+ * pemeriksaan stok tidak bisa diakali lewat baris ganda.
+ */
+function mergeRequested(items: Array<{ productId: string; qty: number }>) {
+  const totals = new Map<string, number>();
+  items.forEach((item) => {
+    if (!item.productId || !Number.isFinite(item.qty) || item.qty <= 0) return;
+    totals.set(item.productId, (totals.get(item.productId) ?? 0) + item.qty);
+  });
+  return totals;
+}
+
+/** Cek ketersediaan stok sebelum transaksi/pesanan disimpan. */
+function findStockIssues(
+  products: FrozenProduct[],
+  requested: Array<{ productId: string; qty: number }>,
+): StockIssue[] {
+  const totals = mergeRequested(requested);
+  const issues: StockIssue[] = [];
+
+  totals.forEach((qty, productId) => {
+    const product = products.find((item) => item.id === productId);
+    if (!product) {
+      issues.push({
+        productId,
+        productName: "Produk tidak ditemukan",
+        unit: "",
+        requested: qty,
+        available: 0,
+      });
+      return;
+    }
+    if (product.stock < qty) {
+      issues.push({
+        productId,
+        productName: product.name,
+        unit: product.unit,
+        requested: qty,
+        available: product.stock,
+      });
+    }
+  });
+
+  return issues;
+}
+
+function toStockIssueMessage(issues: StockIssue[]): string {
+  if (issues.length === 0) return "";
+  return `Stok tidak mencukupi: ${issues
+    .map(
+      (issue) =>
+        `${issue.productName} diminta ${issue.requested} ${issue.unit}, sisa ${issue.available} ${issue.unit}`,
+    )
+    .join("; ")}.`;
+}
+
+/** Baris item pesanan dari input baru maupun pesanan lama. */
+export function orderLinesOf(order: Order): OrderLine[] {
+  if (order.items && order.items.length > 0) return order.items;
+  return [
+    {
+      productId: "",
+      productName: order.product,
+      unit: "kg",
+      qty: order.quantity,
+      price: 0,
+    },
+  ];
+}
+
+/**
+ * Baris pesanan lama hanya menyimpan nama produk, bukan id katalog. Fungsi ini
+ * mencocokkannya kembali ke katalog agar stok bisa dikembalikan saat pesanan
+ * dihapus admin.
+ */
+function trackableLinesOf(products: FrozenProduct[], order: Order): OrderLine[] {
+  return orderLinesOf(order)
+    .map((line): OrderLine => {
+      if (line.productId) {
+        return products.some((product) => product.id === line.productId)
+          ? line
+          : { ...line, productId: "" };
+      }
+      const match = products.find(
+        (product) => product.name.toLowerCase() === line.productName.trim().toLowerCase(),
+      );
+      return match ? { ...line, productId: match.id, unit: match.unit } : line;
+    })
+    .filter((line) => Boolean(line.productId));
+}
+
 interface AppContextValue {
   ready: boolean;
   users: User[];
@@ -121,10 +216,10 @@ interface AppContextValue {
     customerId: string,
     entries: Record<string, number | null>,
   ) => void;
-  addOrder: (customerId: string, input: OrderInput) => Order;
-  updateOrderStatus: (id: string, status: OrderStatus) => void;
+  addOrder: (customerId: string, input: OrderInput) => StockActionResult<Order>;
+  updateOrderStatus: (id: string, status: OrderStatus) => StockActionResult<Order>;
   deleteOrder: (id: string) => void;
-  createPosTransaction: (input: PosTransactionInput) => CustomerOrder;
+  createPosTransaction: (input: PosTransactionInput) => StockActionResult<CustomerOrder>;
   restockProduct: (
     productId: string,
     quantityAdded: number,
@@ -383,46 +478,167 @@ export function AppProvider({ children }: { children: ReactNode }) {
   );
 
   const addOrder = useCallback(
-    (customerId: string, input: OrderInput) => {
+    (customerId: string, input: OrderInput): StockActionResult<Order> => {
+      const lines: OrderLine[] =
+        input.items && input.items.length > 0
+          ? input.items
+          : [
+              {
+                productId: "",
+                productName: input.product,
+                unit: "kg",
+                qty: input.quantity,
+                price: 0,
+              },
+            ];
+
+      const issues = findStockIssues(
+        products,
+        lines.map((line) => ({ productId: line.productId, qty: line.qty })),
+      );
+      if (issues.length > 0) {
+        return { ok: false, error: toStockIssueMessage(issues), issues };
+      }
+
       const stamp = new Date().toISOString();
+      const totalAmount = lines.reduce((sum, line) => sum + line.price * line.qty, 0);
+      const first = lines[0];
+      // Stok hanya bisa dipotong jika baris pesanan terhubung ke produk katalog.
+      const trackable = lines.filter((line) => line.productId);
       const order: Order = {
-        ...input,
         id: uid("ord"),
         customerId,
+        product: first.productName,
+        quantity: first.qty,
+        notes: input.notes,
         status: "baru",
         createdAt: stamp,
         updatedAt: stamp,
+        items: lines,
+        totalAmount,
+        stockStatus: trackable.length > 0 ? "dipotong" : undefined,
       };
+
+      // Potong stok langsung saat pesanan dibuat, seperti transaksi kasir.
+      const requested = mergeRequested(
+        trackable.map((line) => ({ productId: line.productId, qty: line.qty })),
+      );
+      persistProducts(
+        products.map((product) => {
+          const qty = requested.get(product.id);
+          if (!qty) return product;
+          return { ...product, stock: Math.max(0, product.stock - qty) };
+        }),
+      );
+
+      const movements: StockMovement[] = trackable.map((line) => {
+        const product = products.find((item) => item.id === line.productId);
+        return {
+          id: uid("out"),
+          productId: line.productId,
+          productName: product?.name ?? line.productName,
+          sku: product?.sku ?? "",
+          quantity: line.qty,
+          type: "keluar" as const,
+          note: `Pesanan mitra ${order.id.toUpperCase()}`,
+          createdAt: stamp,
+          createdBy: currentUser?.name ?? "Pelanggan",
+        };
+      });
+      if (movements.length > 0) persistRestockLog([...movements, ...restockLog]);
+
       persistOrders([order, ...orders]);
-      return order;
+      return { ok: true, data: order };
     },
-    [orders, persistOrders],
+    [
+      orders,
+      products,
+      restockLog,
+      currentUser,
+      persistOrders,
+      persistProducts,
+      persistRestockLog,
+    ],
   );
 
   const updateOrderStatus = useCallback(
-    (id: string, status: OrderStatus) => {
-      persistOrders(
-        orders.map((order) =>
-          order.id === id
-            ? { ...order, status, updatedAt: new Date().toISOString() }
-            : order,
-        ),
-      );
+    (id: string, status: OrderStatus): StockActionResult<Order> => {
+      const target = orders.find((order) => order.id === id);
+      if (!target) return { ok: false, error: "Pesanan tidak ditemukan." };
+
+      const updated: Order = {
+        ...target,
+        status,
+        updatedAt: new Date().toISOString(),
+      };
+      persistOrders(orders.map((order) => (order.id === id ? updated : order)));
+      return { ok: true, data: updated };
     },
     [orders, persistOrders],
   );
 
   const deleteOrder = useCallback(
     (id: string) => {
+      const target = orders.find((order) => order.id === id);
+
+      // Kembalikan stok yang sempat dipotong agar stok freezer tetap akurat.
+      if (target && target.stockStatus === "dipotong") {
+        const lines = trackableLinesOf(products, target);
+        const requested = mergeRequested(
+          lines.map((line) => ({ productId: line.productId, qty: line.qty })),
+        );
+        if (requested.size > 0) {
+          persistProducts(
+            products.map((product) => {
+              const qty = requested.get(product.id);
+              if (!qty) return product;
+              return { ...product, stock: product.stock + qty };
+            }),
+          );
+          const movements: StockMovement[] = lines.map((line) => {
+            const product = products.find((item) => item.id === line.productId);
+            return {
+              id: uid("in"),
+              productId: line.productId,
+              productName: product?.name ?? line.productName,
+              sku: product?.sku ?? "",
+              quantity: line.qty,
+              type: "masuk" as const,
+              note: `Pengembalian stok pesanan ${target.id.toUpperCase()} (dihapus)`,
+              createdAt: new Date().toISOString(),
+              createdBy: currentUser?.name ?? "Admin",
+            };
+          });
+          persistRestockLog([...movements, ...restockLog]);
+        }
+      }
+
       persistOrders(orders.filter((order) => order.id !== id));
     },
-    [orders, persistOrders],
+    [
+      orders,
+      products,
+      restockLog,
+      currentUser,
+      persistOrders,
+      persistProducts,
+      persistRestockLog,
+    ],
   );
 
   const createPosTransaction = useCallback(
-    (input: PosTransactionInput): CustomerOrder => {
+    (input: PosTransactionInput): StockActionResult<CustomerOrder> => {
       const stamp = new Date().toISOString();
       const items = input.items.filter((item) => item.qty > 0);
+
+      const issues = findStockIssues(
+        products,
+        items.map((item) => ({ productId: item.productId, qty: item.qty })),
+      );
+      if (issues.length > 0) {
+        return { ok: false, error: toStockIssueMessage(issues), issues };
+      }
+
       const totalAmount = items.reduce((sum, item) => sum + item.price * item.qty, 0);
       const customer = input.customerId
         ? customers.find((c) => c.id === input.customerId)
@@ -457,7 +673,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
         cashierName: currentUser?.name ?? "Kasir",
       };
 
-      const sold = new Map(items.map((item) => [item.productId, item.qty]));
+      const sold = mergeRequested(
+        items.map((item) => ({ productId: item.productId, qty: item.qty })),
+      );
       persistProducts(
         products.map((product) => {
           const qty = sold.get(product.id);
@@ -465,10 +683,36 @@ export function AppProvider({ children }: { children: ReactNode }) {
           return { ...product, stock: Math.max(0, product.stock - qty) };
         }),
       );
+
+      const movements: StockMovement[] = items.map((item) => {
+        const product = products.find((p) => p.id === item.productId);
+        return {
+          id: uid("out"),
+          productId: item.productId,
+          productName: product?.name ?? item.productName,
+          sku: product?.sku ?? "",
+          quantity: item.qty,
+          type: "keluar" as const,
+          note: `Penjualan kasir ${orderNumber}`,
+          createdAt: stamp,
+          createdBy: currentUser?.name ?? "Kasir",
+        };
+      });
+      if (movements.length > 0) persistRestockLog([...movements, ...restockLog]);
+
       persistPosOrders([order, ...posOrders]);
-      return order;
+      return { ok: true, data: order };
     },
-    [products, posOrders, customers, currentUser, persistProducts, persistPosOrders],
+    [
+      products,
+      posOrders,
+      customers,
+      currentUser,
+      persistProducts,
+      persistPosOrders,
+      persistRestockLog,
+      restockLog,
+    ],
   );
 
   const restockProduct = useCallback(
@@ -493,6 +737,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         productName: target.name,
         sku: target.sku,
         quantity,
+        type: "masuk",
         note: note?.trim() ?? "",
         createdAt: new Date().toISOString(),
         createdBy: currentUser?.name ?? "Staf",
