@@ -18,6 +18,9 @@ Tema studi kasus: **Ecco Frozen**, mitra bisnis distribusi makanan beku.
 | **Hak akses berbasis peran** | `Admin` akses penuh; `Staff` kelola operasional tanpa hapus pelanggan & tanpa menu pengguna; `Pelanggan` hanya portal mitra. |
 | **Portal mitra** | Pelanggan melihat ringkasan kemitraan, data perusahaan, dan riwayat pesanan sendiri. |
 | **Pengajuan pesanan** | Pelanggan mengajukan pesanan pasokan; produk diambil langsung dari katalog Inventaris. |
+| **Validasi stok saat membeli** | Stok dicek di server-state (context) sebelum pesanan/transaksi disimpan. Jumlah melebihi sisa stok ditolak dengan pesan sisa stok. |
+| **Sisa stok di portal** | Halaman mitra menampilkan katalog dengan sisa stok real-time (aman/menipis/habis) dan harga efektif mitra. |
+| **Stok otomatis berkurang** | Pesanan portal & transaksi kasir langsung mengurangi stok inventaris dan tercatat di riwayat pergerakan stok. Hapus pesanan mengembalikan stok. |
 | **Manajemen pesanan** | Cari, filter, dan ubah status pesanan (baru → diproses → dikirim → selesai). |
 | **Manajemen pelanggan (CRUD)** | Tambah, cari, filter status/segmen, urutkan, edit, hapus, dan ekspor CSV. |
 | **Harga khusus per pelanggan** | Harga borong per pelanggan yang diisi manual. Walk-in selalu harga normal. |
@@ -28,7 +31,7 @@ Tema studi kasus: **Ecco Frozen**, mitra bisnis distribusi makanan beku.
 | --- | --- |
 | **Dashboard ERP** | Ringkasan omset hari ini, total omset, laba bersih, peringatan stok, pesanan mitra aktif, dan grafik penjualan 7 hari. |
 | **Kasir (POS)** | Katalog produk, keranjang, pembayaran tunai/QRIS/transfer, kembalian, dan struk siap cetak. |
-| **Inventaris & Stok** | CRUD produk, status stok (aman/menipis/habis), restock dengan harga beli, dan riwayat barang masuk. |
+| **Inventaris & Stok** | CRUD produk, status stok (aman/menipis/habis), restock dengan harga beli, dan riwayat pergerakan stok (masuk/keluar). |
 | **Pemasok (SCM)** | Data pemasok, kategori suplai, dan pesan restock langsung ke PIC via WhatsApp. |
 | **Keuangan & Laba** | Pemasukan kasir, pengeluaran operasional, arus kas terpadu, dan laba bersih otomatis. |
 | **Desain responsif** | Desktop, tablet, dan mobile dengan sidebar drawer. |

@@ -2695,6 +2695,8 @@ a {
 }
 
 .order-product-cell span {
+  display: flex;
+  flex-direction: column;
   font-weight: 600;
   font-size: 12.8px;
 }
@@ -4758,4 +4760,201 @@ a {
   justify-content: center;
   gap: 9px;
   flex-wrap: wrap;
+}
+
+/* ---------- Stok: catatan sisa stok, katalog portal, pergerakan stok ---------- */
+.stock-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 13px;
+  border-radius: 11px;
+  background: var(--accent-soft);
+  border: 1px solid #dcefae;
+  color: var(--accent-ink);
+}
+
+.stock-note-out {
+  background: var(--red-soft);
+  border-color: #efc9d1;
+  color: var(--red);
+}
+
+.stock-note-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  margin-top: 1px;
+}
+
+.stock-note div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  line-height: 1.45;
+}
+
+.stock-note strong {
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.stock-note small {
+  font-size: 11.5px;
+  color: var(--text-soft);
+}
+
+.order-total-preview {
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 9px 12px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text);
+  background: var(--surface-soft);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+}
+
+.order-stock-note {
+  display: block;
+  margin-top: 5px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.order-stock-note-ok {
+  color: var(--green);
+}
+
+.pos-cart-warning {
+  margin: 2px 0 0;
+  font-size: 11.5px;
+}
+
+.stock-move-in {
+  color: var(--green);
+  font-weight: 700;
+}
+
+.stock-move-out {
+  color: var(--red);
+  font-weight: 700;
+}
+
+.badge.stock-move-badge-in {
+  background: var(--green-soft);
+  color: var(--accent-ink);
+}
+
+.badge.stock-move-badge-out {
+  background: var(--red-soft);
+  color: var(--red);
+}
+
+.portal-catalog {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 12px;
+}
+
+.portal-product {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 13px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+
+.portal-product-out {
+  opacity: 0.72;
+}
+
+.portal-product-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.portal-product-cat {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+  color: var(--pink-ink);
+  background: var(--pink-soft);
+  padding: 3px 7px;
+  border-radius: 999px;
+}
+
+.portal-stock {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.portal-stock-ok {
+  background: var(--green-soft);
+  color: #15803d;
+}
+
+.portal-stock-low {
+  background: var(--orange-soft);
+  color: #b45309;
+}
+
+.portal-stock-out {
+  background: var(--red-soft);
+  color: var(--red);
+}
+
+.portal-product-name {
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.portal-product-desc {
+  font-size: 11.3px;
+  line-height: 1.45;
+  color: var(--muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.portal-product-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 6px;
+}
+
+.portal-product-price {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.portal-product-price small {
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.btn.btn-sm {
+  padding: 6px 11px;
+  font-size: 12px;
+  gap: 5px;
 }

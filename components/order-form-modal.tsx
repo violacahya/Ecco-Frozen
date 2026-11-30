@@ -3,77 +3,133 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Modal } from "./ui";
 import { useApp } from "@/lib/app-context";
+import { formatIDR } from "@/lib/utils";
+import { AlertIcon, CheckCircleIcon } from "./icons";
 
 const EMPTY = {
-  product: "",
+  productId: "",
   quantity: "",
   notes: "",
 };
 
 type FormState = typeof EMPTY;
-type Errors = Partial<Record<keyof FormState, string>>;
+type Errors = Partial<Record<keyof FormState | "form", string>>;
 
 export function OrderFormModal({
   open,
   customerId,
+  initialProductId,
   onClose,
   onSaved,
 }: {
   open: boolean;
   customerId: string;
+  initialProductId?: string | null;
   onClose: () => void;
   onSaved: (product: string) => void;
 }) {
-  const { addOrder, products } = useApp();
+  const { addOrder, products, resolvePrice } = useApp();
   const [form, setForm] = useState<FormState>(EMPTY);
   const [errors, setErrors] = useState<Errors>({});
 
   /**
    * Pilihan produk ditarik langsung dari katalog Inventaris, sehingga produk
    * baru yang ditambahkan admin langsung bisa dipesan mitra tanpa ubah kode.
+   * Produk yang stoknya habis tetap tampil (ditandai) agar mitra tahu.
    */
   const productOptions = useMemo(
-    () => products.map((product) => product.name),
+    () => products.map((product) => ({ id: product.id, name: product.name })),
     [products],
   );
 
+  /**
+   * Reset form setiap kali modal dibuka. Sengaja hanya bergantung pada `open`
+   * agar perubahan stok dari transaksi lain tidak menghapus isian yang sedang
+   * diketik pelanggan.
+   */
   useEffect(() => {
     if (!open) return;
-    setForm({ ...EMPTY, product: productOptions[0] ?? "" });
+    const preferred = initialProductId
+      ? productOptions.find((product) => product.id === initialProductId)?.id
+      : undefined;
+    const firstAvailable = products.find((product) => product.stock > 0)?.id;
+    setForm({
+      ...EMPTY,
+      productId: preferred ?? firstAvailable ?? productOptions[0]?.id ?? "",
+    });
     setErrors({});
-  }, [open, productOptions]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, initialProductId]);
+
+  const selected = useMemo(
+    () => products.find((product) => product.id === form.productId) ?? null,
+    [products, form.productId],
+  );
+
+  const availableStock = selected?.stock ?? 0;
+  const unit = selected?.unit ?? "unit";
+  const price = selected ? resolvePrice(selected, customerId) : 0;
+  const quantity = Number(form.quantity || 0);
+  const belowMin = selected !== null && quantity > 0 && quantity < selected.minOrder;
+  const overStock = quantity > availableStock;
+  const outOfStock = Boolean(selected) && availableStock <= 0;
+  const emptyCatalog = productOptions.length === 0;
 
   const setField = <K extends keyof FormState>(key: K, value: FormState[K]) => {
     setForm((prev) => ({ ...prev, [key]: value }));
-    setErrors((prev) => ({ ...prev, [key]: undefined }));
+    setErrors((prev) => ({ ...prev, [key]: undefined, form: undefined }));
   };
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
     const next: Errors = {};
-    const quantity = Number(form.quantity);
-    if (!form.product.trim()) next.product = "Pilih produk yang ingin dipesan.";
+
+    if (!form.productId || !selected) {
+      next.productId = "Pilih produk yang ingin dipesan.";
+    }
     if (!form.quantity.trim() || Number.isNaN(quantity)) {
       next.quantity = "Jumlah pesanan wajib diisi.";
     } else if (quantity <= 0) {
-      next.quantity = "Jumlah pesanan harus lebih dari 0 kg.";
+      next.quantity = "Jumlah pesanan harus lebih dari 0.";
+    } else if (selected && quantity < selected.minOrder) {
+      next.quantity = `Minimal order ${selected.minOrder} ${unit}.`;
+    } else if (selected && quantity > availableStock) {
+      next.quantity = `Stok tidak cukup. Sisa stok ${availableStock} ${unit}.`;
     }
+
     setErrors(next);
     if (Object.keys(next).length > 0) return;
 
-    addOrder(customerId, {
-      product: form.product,
+    if (!selected) return;
+    const result = addOrder(customerId, {
+      product: selected.name,
       quantity,
       notes: form.notes.trim(),
+      items: [
+        {
+          productId: selected.id,
+          productName: selected.name,
+          unit: selected.unit,
+          qty: quantity,
+          price,
+        },
+      ],
+      totalAmount: price * quantity,
     });
-    onSaved(form.product);
+
+    if (!result.ok) {
+      setErrors({ form: result.error ?? "Pesanan tidak dapat disimpan." });
+      return;
+    }
+
+    onSaved(selected.name);
   };
 
   return (
     <Modal
       open={open}
       title="Ajukan Pesanan Baru"
-      description="Pesanan akan diteruskan ke tim penjualan Ecco Frozen untuk dikonfirmasi."
+      description="Pesanan akan diteruskan ke tim penjualan Ecco Frozen dan langsung mengurangi stok tersedia."
       onClose={onClose}
       footer={
         <>
@@ -84,7 +140,14 @@ export function OrderFormModal({
             type="submit"
             form="order-form"
             className="btn btn-primary"
-            disabled={productOptions.length === 0}
+            disabled={
+              emptyCatalog ||
+              !selected ||
+              outOfStock ||
+              quantity <= 0 ||
+              belowMin ||
+              overStock
+            }
           >
             Kirim Pesanan
           </button>
@@ -96,24 +159,30 @@ export function OrderFormModal({
           <label htmlFor="of-product">Produk *</label>
           <select
             id="of-product"
-            value={form.product}
-            onChange={(event) => setField("product", event.target.value)}
-            className={errors.product ? "input-error" : ""}
-            disabled={productOptions.length === 0}
+            value={form.productId}
+            onChange={(event) => {
+              setField("productId", event.target.value);
+            }}
+            className={errors.productId ? "input-error" : ""}
+            disabled={emptyCatalog}
           >
-            {productOptions.length === 0 ? (
+            {emptyCatalog ? (
               <option value="">Belum ada produk di katalog</option>
             ) : (
-              productOptions.map((product) => (
-                <option key={product} value={product}>
-                  {product}
-                </option>
-              ))
+              productOptions.map((product) => {
+                const item = products.find((p) => p.id === product.id);
+                const stock = item?.stock ?? 0;
+                return (
+                  <option key={product.id} value={product.id}>
+                    {product.name} — {stock > 0 ? `stok ${stock} ${item?.unit ?? ""}` : "habis"}
+                  </option>
+                );
+              })
             )}
           </select>
-          {errors.product ? (
-            <span className="field-error">{errors.product}</span>
-          ) : productOptions.length === 0 ? (
+          {errors.productId ? (
+            <span className="field-error">{errors.productId}</span>
+          ) : emptyCatalog ? (
             <span className="field-hint">
               Tambahkan produk lebih dulu di menu Inventaris &amp; Stok.
             </span>
@@ -124,22 +193,66 @@ export function OrderFormModal({
           )}
         </div>
 
+        {selected && (
+          <div className="field field-full">
+            <div
+              className={`stock-note ${outOfStock ? "stock-note-out" : ""}`}
+              role="status"
+            >
+              <span className="stock-note-icon" aria-hidden="true">
+                {outOfStock ? <AlertIcon size={16} /> : <CheckCircleIcon size={16} />}
+              </span>
+              <div>
+                <strong>
+                  {outOfStock
+                    ? "Stok habis"
+                    : `Sisa stok: ${availableStock} ${unit}`}
+                </strong>
+                <small>
+                  {outOfStock
+                    ? "Produk ini sedang tidak tersedia. Pilih produk lain atau tunggu restock."
+                    : `Harga ${formatIDR(price)} / ${unit} · minimal order ${selected.minOrder} ${unit}`}
+                </small>
+              </div>
+            </div>
+          </div>
+        )}
+
         <div className="field">
-          <label htmlFor="of-quantity">Jumlah (kg) *</label>
+          <label htmlFor="of-quantity">Jumlah ({unit}) *</label>
           <input
             id="of-quantity"
             type="text"
             inputMode="numeric"
-            placeholder="Contoh: 250"
+            placeholder={selected ? `Maksimal ${availableStock}` : "Contoh: 10"}
             value={form.quantity}
             onChange={(event) => setField("quantity", event.target.value.replace(/[^\d]/g, ""))}
-            className={errors.quantity ? "input-error" : ""}
+            className={errors.quantity || overStock ? "input-error" : ""}
+            disabled={!selected || outOfStock}
           />
           {errors.quantity ? (
             <span className="field-error">{errors.quantity}</span>
+          ) : overStock ? (
+            <span className="field-error">
+              Melebihi stok tersedia ({availableStock} {unit}).
+            </span>
           ) : (
-            <span className="field-hint">Masukkan berat total dalam kilogram.</span>
+            <span className="field-hint">
+              {selected
+                ? `Masukkan jumlah dalam ${unit}, tidak boleh melebihi sisa stok.`
+                : "Pilih produk terlebih dahulu."}
+            </span>
           )}
+        </div>
+
+        <div className="field">
+          <label>Perkiraan Total</label>
+          <div className="order-total-preview">
+            {quantity > 0 && selected ? formatIDR(price * quantity) : "—"}
+          </div>
+          <span className="field-hint">
+            {selected ? `Harga efektif ${formatIDR(price)} / ${unit}` : "Harga mengikuti katalog."}
+          </span>
         </div>
 
         <div className="field field-full">
@@ -152,6 +265,12 @@ export function OrderFormModal({
             onChange={(event) => setField("notes", event.target.value)}
           />
         </div>
+
+        {errors.form && (
+          <p className="field-error field-full" role="alert">
+            {errors.form}
+          </p>
+        )}
       </form>
     </Modal>
   );

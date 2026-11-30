@@ -24,13 +24,19 @@ export interface FrozenProduct {
   description: string;
 }
 
-/** Catatan barang masuk dari supplier untuk audit stok freezer. */
+/**
+ * Pergerakan stok freezer: barang masuk dari supplier maupun barang keluar
+ * karena penjualan/pesanan mitra. Dipakai untuk audit stok.
+ */
 export interface StockMovement {
   id: string;
   productId: string;
   productName: string;
   sku: string;
+  /** Jumlah selalu positif; arah ditentukan oleh `type`. */
   quantity: number;
+  /** "masuk" = restock, "keluar" = penjualan/pesanan. Default lama dianggap masuk. */
+  type?: "masuk" | "keluar";
   note: string;
   createdAt: string;
   createdBy: string;
@@ -99,6 +105,19 @@ export interface OrderItem {
 }
 
 /**
+ * Rincian produk dalam permintaan pasokan mitra (portal). `product` dan
+ * `quantity` lama tetap disimpan agar data/pesanan lawas tidak rusak.
+ */
+export interface OrderLine {
+  productId: string;
+  productName: string;
+  unit: string;
+  qty: number;
+  /** Harga efektif saat pesanan diajukan (harga khusus ?? harga normal). */
+  price: number;
+}
+
+/**
  * Transaksi penjualan langsung (kasir). Terpisah dari `Order` yang dipakai
  * untuk permintaan pasokan B2B agar alur pesanan mitra tidak berubah.
  */
@@ -137,6 +156,23 @@ export interface PosTransactionInput {
   paymentMethod: PaymentMethod;
   cashPaid?: number;
   change?: number;
+}
+
+/** Kekurangan stok untuk satu produk yang diminta melebihi stok tersedia. */
+export interface StockIssue {
+  productId: string;
+  productName: string;
+  unit: string;
+  requested: number;
+  available: number;
+}
+
+/** Hasil operasi yang bisa gagal karena stok tidak cukup. */
+export interface StockActionResult<T> {
+  ok: boolean;
+  data?: T;
+  error?: string;
+  issues?: StockIssue[];
 }
 
 export interface User {
@@ -180,12 +216,30 @@ export interface Order {
   status: OrderStatus;
   createdAt: string;
   updatedAt: string;
+  /**
+   * Rincian multi-produk untuk pesanan baru. Pesanan lama yang belum punya
+   * `items` tetap ditampilkan lewat `product` + `quantity`.
+   */
+  items?: OrderLine[];
+  /** Perkiraan total harga efektif saat pesanan diajukan. */
+  totalAmount?: number;
+  /**
+   * `dipotong` = stok produk sudah dikurangi saat pesanan dibuat. Pesanan lama
+   * yang belum punya nilai ini tidak pernah memotong stok katalog.
+   */
+  stockStatus?: "dipotong";
 }
 
 export type CustomerInput = Omit<Customer, "id" | "createdAt" | "updatedAt">;
 export type SupplierInput = Omit<Supplier, "id" | "createdAt">;
 export type UserInput = Omit<User, "id" | "createdAt">;
-export type OrderInput = Pick<Order, "product" | "quantity" | "notes">;
+export type OrderInput = {
+  product: string;
+  quantity: number;
+  notes: string;
+  items?: OrderLine[];
+  totalAmount?: number;
+};
 export type ProductInput = Omit<FrozenProduct, "id">;
 
 export const STATUS_LABEL: Record<CustomerStatus, string> = {

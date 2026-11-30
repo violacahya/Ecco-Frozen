@@ -121,6 +121,12 @@ export default function PosPage() {
     [cart],
   );
 
+  /** Baris keranjang yang stoknya berubah sejak ditambahkan. */
+  const cartIssues = useMemo(
+    () => cart.filter((line) => line.qty > line.product.stock),
+    [cart],
+  );
+
   const selectedCustomer = useMemo(
     () => customers.find((customer) => customer.id === customerId) ?? null,
     [customers, customerId],
@@ -141,15 +147,23 @@ export default function PosPage() {
 
   const priceOf = (product: FrozenProduct) => priceMap.get(product.id) ?? product.price;
 
-  /** Ganti pelanggan → seluruh isi keranjang ikut dihitung ulang saat itu juga. */
+  /**
+   * Ganti pelanggan → harga dihitung ulang; stok juga disegarkan dari data
+   * terbaru. Jumlah di keranjang tidak dipotong diam-diam: bila stok menurun
+   * karena transaksi lain, keranjang menandai kekurangan dan checkout diblokir.
+   */
   useEffect(() => {
     setCart((prev) =>
-      prev.map((line) => {
-        const nextPrice = priceMap.get(line.product.id) ?? line.product.price;
-        return nextPrice === line.price ? line : { ...line, price: nextPrice };
-      }),
+      prev
+        .filter((line) => products.some((product) => product.id === line.product.id))
+        .map((line) => {
+          const latest = products.find((product) => product.id === line.product.id)!;
+          const nextPrice = priceMap.get(latest.id) ?? latest.price;
+          if (nextPrice === line.price && latest === line.product) return line;
+          return { ...line, product: latest, price: nextPrice };
+        }),
     );
-  }, [priceMap]);
+  }, [priceMap, products]);
 
   const addToCart = (product: FrozenProduct) => {
     if (product.stock <= 0) return;
@@ -201,7 +215,7 @@ export default function PosPage() {
       price: line.price,
     }));
 
-    const order = createPosTransaction({
+    const result = createPosTransaction({
       customerId: selectedCustomer?.id,
       customerName: selectedCustomer?.name,
       items,
@@ -210,6 +224,24 @@ export default function PosPage() {
       change,
     });
 
+    if (!result.ok || !result.data) {
+      toast(result.error ?? "Transaksi gagal disimpan karena stok tidak mencukupi.", "error");
+      // Tutup pembayaran dan segarkan keranjang agar kasir bisa menyesuaikan jumlah.
+      setPaymentOpen(false);
+      setCart((prev) =>
+        prev
+          .map((line) => {
+            const latest = products.find((p) => p.id === line.product.id);
+            const stock = latest?.stock ?? 0;
+            if (stock <= 0) return null;
+            return { ...line, product: latest ?? line.product, qty: Math.min(line.qty, stock) };
+          })
+          .filter((line): line is PosCartLine => Boolean(line)),
+      );
+      return;
+    }
+
+    const order = result.data;
     setPaymentOpen(false);
     setReceipt(order);
     setCart([]);
@@ -281,6 +313,7 @@ export default function PosPage() {
           customerId={customerId}
           total={total}
           totalQty={totalQty}
+          hasStockIssue={cartIssues.length > 0}
           onCustomerChange={setCustomerId}
           onIncrease={increase}
           onDecrease={decrease}

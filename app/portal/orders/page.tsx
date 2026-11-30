@@ -5,9 +5,9 @@ import { AppShell } from "@/components/app-shell";
 import { OrderFormModal } from "@/components/order-form-modal";
 import { EmptyState, OrderStatusBadge } from "@/components/ui";
 import { useToast } from "@/components/toast";
-import { useApp } from "@/lib/app-context";
+import { useApp, orderLinesOf } from "@/lib/app-context";
 import { ORDER_STATUS_LABEL, type OrderStatus } from "@/lib/types";
-import { formatDate, relativeTime } from "@/lib/utils";
+import { formatDate, formatIDR, relativeTime } from "@/lib/utils";
 import {
   BoxIcon,
   FilterIcon,
@@ -33,8 +33,13 @@ export default function PortalOrdersPage() {
     const query = search.trim().toLowerCase();
     return myOrders
       .filter((order) => {
+        const haystack = [
+          order.product,
+          order.notes,
+          ...orderLinesOf(order).map((line) => line.productName),
+        ];
         const matchesQuery =
-          !query || [order.product, order.notes].join(" ").toLowerCase().includes(query);
+          !query || haystack.join(" ").toLowerCase().includes(query);
         const matchesStatus = status === "semua" || order.status === status;
         return matchesQuery && matchesStatus;
       })
@@ -141,30 +146,40 @@ export default function PortalOrdersPage() {
                 </tr>
               </thead>
               <tbody>
-                {filtered.map((order) => (
-                  <tr key={order.id}>
-                    <td>
-                      <div className="person-cell">
-                        <span className="order-cell-icon">
-                          <BoxIcon size={17} />
-                        </span>
-                        <div>
-                          <span className="person-name">{order.product}</span>
-                          <span className="person-sub">ID {order.id.toUpperCase()}</span>
+                {filtered.map((order) => {
+                  const lines = orderLinesOf(order);
+                  return (
+                    <tr key={order.id}>
+                      <td>
+                        <div className="order-product-cell">
+                          {lines.map((line, index) => (
+                            <span key={`${order.id}-${index}`}>
+                              {line.productName}
+                              {line.price > 0 && (
+                                <small>
+                                  {line.qty.toLocaleString("id-ID")} {line.unit} ·{" "}
+                                  {formatIDR(line.qty * line.price)}
+                                </small>
+                              )}
+                            </span>
+                          ))}
+                          <small className="cell-muted">ID {order.id.toUpperCase()}</small>
                         </div>
-                      </div>
-                    </td>
-                    <td className="cell-right cell-strong">
-                      {order.quantity.toLocaleString("id-ID")} kg
-                    </td>
-                    <td className="cell-muted order-note-cell">{order.notes || "—"}</td>
-                    <td>
-                      <OrderStatusBadge status={order.status} />
-                    </td>
-                    <td className="cell-muted">{formatDate(order.createdAt)}</td>
-                    <td className="cell-muted">{relativeTime(order.updatedAt)}</td>
-                  </tr>
-                ))}
+                      </td>
+                      <td className="cell-right cell-strong">
+                        {lines.length === 1
+                          ? `${lines[0].qty.toLocaleString("id-ID")} ${lines[0].unit}`
+                          : `${lines.length} produk`}
+                      </td>
+                      <td className="cell-muted order-note-cell">{order.notes || "—"}</td>
+                      <td>
+                        <OrderStatusBadge status={order.status} />
+                      </td>
+                      <td className="cell-muted">{formatDate(order.createdAt)}</td>
+                      <td className="cell-muted">{relativeTime(order.updatedAt)}</td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -172,7 +187,8 @@ export default function PortalOrdersPage() {
       </section>
 
       <p className="page-footnote">
-        Pesanan baru akan dikonfirmasi oleh tim Ecco Frozen maksimal 1×24 jam kerja.
+        Pesanan baru akan dikonfirmasi tim Ecco Frozen maksimal 1×24 jam kerja. Stok produk
+        langsung dipotong saat pesanan berhasil diajukan.
       </p>
 
       <OrderFormModal
@@ -181,7 +197,7 @@ export default function PortalOrdersPage() {
         onClose={() => setFormOpen(false)}
         onSaved={(product) => {
           setFormOpen(false);
-          toast(`Pesanan "${product}" berhasil dikirim.`);
+          toast(`Pesanan "${product}" berhasil dikirim dan stok telah dipotong.`);
         }}
       />
     </AppShell>

@@ -10,6 +10,7 @@ export function PosCart({
   customerId,
   total,
   totalQty,
+  hasStockIssue,
   onCustomerChange,
   onIncrease,
   onDecrease,
@@ -21,6 +22,7 @@ export function PosCart({
   customerId: string;
   total: number;
   totalQty: number;
+  hasStockIssue?: boolean;
   onCustomerChange: (customerId: string) => void;
   onIncrease: (productId: string) => void;
   onDecrease: (productId: string) => void;
@@ -73,7 +75,8 @@ export function PosCart({
                   <div className="pos-cart-item-main">
                     <strong>{line.product.name}</strong>
                     <small>
-                      {formatIDR(line.price)} / {line.product.unit}
+                      {formatIDR(line.price)} / {line.product.unit} · sisa stok{" "}
+                      <strong>{line.product.stock}</strong> {line.product.unit}
                     </small>
                   </div>
 
@@ -125,12 +128,17 @@ export function PosCart({
           <span>Total tagihan</span>
           <strong>{formatIDR(total)}</strong>
         </div>
+        {hasStockIssue && (
+          <p className="field-error pos-cart-warning">
+            Sebagian jumlah melebihi stok terbaru. Kurangi jumlah sebelum melanjutkan.
+          </p>
+        )}
       </div>
 
       <button
         type="button"
         className="btn btn-primary btn-block pos-checkout"
-        disabled={lines.length === 0}
+        disabled={lines.length === 0 || hasStockIssue}
         onClick={onCheckout}
       >
         <CartIcon size={17} />
