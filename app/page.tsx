@@ -12,6 +12,7 @@ import { compactIDR, cn, formatDate, formatIDR, relativeTime } from "@/lib/utils
 import {
   BuildingIcon,
   ChevronRightIcon,
+  PackageIcon,
   PlusIcon,
   SparkIcon,
   TrendUpIcon,
@@ -19,6 +20,8 @@ import {
   WalletIcon,
 } from "@/components/icons";
 import { CustomerFormModal } from "@/components/customer-form-modal";
+import { CustomerDetailModal } from "@/components/customer-detail-modal";
+import { CustomerPortalHome } from "@/components/customer-portal-home";
 
 const STATUS_COLORS = {
   aktif: "#16a34a",
@@ -27,9 +30,11 @@ const STATUS_COLORS = {
 };
 
 export default function DashboardPage() {
-  const { customers, currentUser } = useApp();
+  const { customers, orders, currentUser, isCustomer } = useApp();
   const { toast } = useToast();
   const [formOpen, setFormOpen] = useState(false);
+  const [editing, setEditing] = useState<Customer | null>(null);
+  const [viewing, setViewing] = useState<Customer | null>(null);
   const [todayLabel, setTodayLabel] = useState("");
 
   useEffect(() => {
@@ -50,6 +55,7 @@ export default function DashboardPage() {
     const nonaktif = customers.filter((c) => c.status === "nonaktif");
     const activeValue = aktif.reduce((sum, c) => sum + c.value, 0);
     const pipelineValue = prospek.reduce((sum, c) => sum + c.value, 0);
+    const pendingOrders = orders.filter((o) => o.status === "menunggu" || o.status === "diproses").length;
 
     const now = new Date();
     const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
@@ -80,11 +86,12 @@ export default function DashboardPage() {
       nonaktif: nonaktif.length,
       activeValue,
       pipelineValue,
+      pendingOrders,
       newThisMonth,
       newPrevMonth,
       months,
     };
-  }, [customers]);
+  }, [customers, orders]);
 
   const segments = useMemo(() => {
     const order: CustomerSegment[] = ["distributor", "retail", "horeca", "industri"];
@@ -106,6 +113,15 @@ export default function DashboardPage() {
     [customers],
   );
 
+  const viewingCustomer = useMemo(
+    () => (viewing ? customers.find((c) => c.id === viewing.id) ?? null : null),
+    [viewing, customers],
+  );
+
+  if (isCustomer) {
+    return <CustomerPortalHome />;
+  }
+
   const maxSegment = Math.max(...segments.map((s) => s.value), 1);
   const growth =
     stats.newPrevMonth === 0
@@ -121,10 +137,23 @@ export default function DashboardPage() {
       title="Dashboard"
       subtitle={`Ringkasan performa pelanggan, ${todayLabel || "hari ini"}.`}
       actions={
-        <button type="button" className="btn btn-primary" onClick={() => setFormOpen(true)}>
-          <PlusIcon size={18} />
-          Tambah Pelanggan
-        </button>
+        <>
+          <Link href="/orders" className="btn btn-ghost">
+            <PackageIcon size={18} />
+            Pesanan ({stats.pendingOrders})
+          </Link>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => {
+              setEditing(null);
+              setFormOpen(true);
+            }}
+          >
+            <PlusIcon size={18} />
+            Tambah Pelanggan
+          </button>
+        </>
       }
     >
       <section className="welcome-banner">
@@ -135,9 +164,9 @@ export default function DashboardPage() {
           </p>
           <h2 className="welcome-title">Halo, {firstName} 👋</h2>
           <p className="welcome-text">
-            Ada <strong>{stats.prospek} prospek</strong> yang menunggu tindak lanjut dengan potensi
-            nilai <strong>{compactIDR(stats.pipelineValue)}</strong>. Yuk, jaga momentum penjualan
-            minggu ini.
+            Ada <strong>{stats.prospek} prospek</strong> menunggu tindak lanjut senilai{" "}
+            <strong>{compactIDR(stats.pipelineValue)}</strong> serta{" "}
+            <strong>{stats.pendingOrders} pesanan pelanggan</strong> yang perlu diproses.
           </p>
         </div>
         <div className="welcome-stats">
@@ -244,7 +273,7 @@ export default function DashboardPage() {
           <div className="panel-head">
             <div>
               <h3 className="panel-title">Pelanggan Terbaru</h3>
-              <p className="panel-subtitle">Aktivitas pembaruan terakhir</p>
+              <p className="panel-subtitle">Klik baris untuk membuka detail pelanggan 360°</p>
             </div>
             <Link href="/customers" className="text-link">
               Lihat semua
@@ -265,7 +294,11 @@ export default function DashboardPage() {
               </thead>
               <tbody>
                 {recent.map((customer: Customer) => (
-                  <tr key={customer.id}>
+                  <tr
+                    key={customer.id}
+                    className="clickable-row"
+                    onClick={() => setViewing(customer)}
+                  >
                     <td>
                       <div className="person-cell">
                         <Avatar name={customer.name} id={customer.id} size="sm" />
@@ -327,15 +360,29 @@ export default function DashboardPage() {
       </section>
 
       <p className="page-footnote">
-        Data terakhir diperbarui pada {formatDate(new Date().toISOString())} · Ecco CRM v1.0
+        Data terakhir diperbarui pada {formatDate(new Date().toISOString())} · Ecco CRM v2.0
       </p>
 
       <CustomerFormModal
         open={formOpen}
+        initial={editing}
         onClose={() => setFormOpen(false)}
-        onSaved={(name) => {
+        onSaved={(name, isEdit) => {
           setFormOpen(false);
-          toast(`Pelanggan "${name}" berhasil ditambahkan.`);
+          toast(
+            isEdit
+              ? `Data pelanggan "${name}" berhasil diperbarui.`
+              : `Pelanggan "${name}" berhasil ditambahkan.`,
+          );
+        }}
+      />
+
+      <CustomerDetailModal
+        customer={viewingCustomer}
+        onClose={() => setViewing(null)}
+        onEdit={(c) => {
+          setEditing(c);
+          setFormOpen(true);
         }}
       />
     </AppShell>

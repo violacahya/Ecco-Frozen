@@ -2,25 +2,33 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useApp } from "@/lib/app-context";
 import { ROLE_LABEL } from "@/lib/types";
 import { avatarColor, cn, initials } from "@/lib/utils";
 import {
+  CartIcon,
   CloseIcon,
   DashboardIcon,
   LogoutIcon,
   MenuIcon,
+  MessageIcon,
+  PackageIcon,
+  PrinterIcon,
   SnowflakeIcon,
+  TruckIcon,
+  UserCheckIcon,
   UserPlusIcon,
   UsersIcon,
+  WalletIcon,
 } from "./icons";
 
-const NAV = [
-  { href: "/", label: "Dashboard", icon: DashboardIcon },
-  { href: "/customers", label: "Pelanggan", icon: UsersIcon },
-  { href: "/users", label: "Pengguna", icon: UserPlusIcon, adminOnly: true },
-];
+interface NavItem {
+  href: string;
+  label: string;
+  icon: typeof DashboardIcon;
+  badge?: number;
+}
 
 export function AppShell({
   title,
@@ -33,7 +41,17 @@ export function AppShell({
   actions?: ReactNode;
   children: ReactNode;
 }) {
-  const { ready, currentUser, isAdmin, logout } = useApp();
+  const {
+    ready,
+    currentUser,
+    linkedCustomer,
+    isAdmin,
+    isStaff,
+    isCustomer,
+    cart,
+    dbOrders,
+    logout,
+  } = useApp();
   const router = useRouter();
   const pathname = usePathname();
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -45,6 +63,64 @@ export function AppShell({
   useEffect(() => {
     setSidebarOpen(false);
   }, [pathname]);
+
+  const navItems: NavItem[] = useMemo(() => {
+    if (isCustomer) {
+      const myActiveOrders = (dbOrders || []).filter(
+        (o) =>
+          o.customer_id === currentUser?.id &&
+          (o.status === "menunggu_ongkir" ||
+            o.status === "menunggu_pembayaran" ||
+            o.status === "menunggu_konfirmasi" ||
+            o.status === "diproses" ||
+            o.status === "dikirim"),
+      ).length;
+
+      return [
+        { href: "/", label: "Portal Saya", icon: DashboardIcon },
+        { href: "/catalog", label: "Katalog Frozen", icon: PackageIcon },
+        {
+          href: "/cart",
+          label: "Keranjang",
+          icon: CartIcon,
+          badge: cart.length || undefined,
+        },
+        {
+          href: "/my-orders",
+          label: "Pesanan Saya",
+          icon: TruckIcon,
+          badge: myActiveOrders || undefined,
+        },
+        {
+          href: "/portal-profile",
+          label: "Profil & Bantuan",
+          icon: MessageIcon,
+        },
+      ];
+    }
+
+    const pendingOrders = (dbOrders || []).filter(
+      (o) => o.status === "menunggu_ongkir" || o.status === "menunggu_konfirmasi",
+    ).length;
+
+    const base: NavItem[] = [
+      { href: "/", label: "Dashboard CRM", icon: DashboardIcon },
+      {
+        href: "/admin/orders",
+        label: "Pesanan Online",
+        icon: TruckIcon,
+        badge: pendingOrders || undefined,
+      },
+      { href: "/admin/products", label: "Produk & Stok", icon: PackageIcon },
+      { href: "/pos", label: "Aplikasi Kasir", icon: WalletIcon },
+      { href: "/customers", label: "Pelanggan B2B", icon: UsersIcon },
+      { href: "/catalog", label: "Lihat Katalog", icon: CartIcon },
+    ];
+    if (isAdmin) {
+      base.push({ href: "/users", label: "Manajemen Akun", icon: UserPlusIcon });
+    }
+    return base;
+  }, [isCustomer, isAdmin, isStaff, currentUser, cart, dbOrders]);
 
   if (!ready || !currentUser) {
     return (
@@ -74,7 +150,7 @@ export function AppShell({
           </span>
           <span className="brand-text">
             <strong>Ecco CRM</strong>
-            <small>Frozen Food Division</small>
+            <small>{isCustomer ? "Portal Pelanggan" : "Frozen Food Division"}</small>
           </span>
           <button
             type="button"
@@ -87,8 +163,8 @@ export function AppShell({
         </div>
 
         <nav className="sidebar-nav" aria-label="Navigasi utama">
-          <p className="sidebar-label">Menu Utama</p>
-          {NAV.filter((item) => !item.adminOnly || isAdmin).map((item) => {
+          <p className="sidebar-label">{isCustomer ? "Menu Pelanggan" : "Menu Utama"}</p>
+          {navItems.map((item) => {
             const active = pathname === item.href;
             const Icon = item.icon;
             return (
@@ -100,7 +176,11 @@ export function AppShell({
               >
                 <Icon size={19} />
                 <span>{item.label}</span>
-                {active && <span className="nav-dot" aria-hidden="true" />}
+                {item.badge ? (
+                  <span className="nav-badge">{item.badge}</span>
+                ) : (
+                  active && <span className="nav-dot" aria-hidden="true" />
+                )}
               </Link>
             );
           })}
@@ -110,11 +190,15 @@ export function AppShell({
 
         <div className="sidebar-card">
           <span className="sidebar-card-icon">
-            <SnowflakeIcon size={18} />
+            {isCustomer ? <UserCheckIcon size={18} /> : <SnowflakeIcon size={18} />}
           </span>
-          <p className="sidebar-card-title">Mode Demo</p>
+          <p className="sidebar-card-title">
+            {isCustomer ? linkedCustomer?.company ?? "Akun Mitra" : "Mode Demo Aktif"}
+          </p>
           <p className="sidebar-card-text">
-            Data tersimpan otomatis di penyimpanan browser perangkat ini.
+            {isCustomer
+              ? "Akun demo pelanggan: Anda dapat memesan produk, melacak cold-chain, dan mengirim tiket."
+              : "Data tersimpan otomatis di penyimpanan browser perangkat ini."}
           </p>
         </div>
 
@@ -153,10 +237,21 @@ export function AppShell({
             <MenuIcon size={20} />
           </button>
           <div className="topbar-context">
-            <span className="topbar-eyebrow">Ecco CRM</span>
+            <span className="topbar-eyebrow">
+              {isCustomer ? "Portal Pelanggan · Ecco Frozen" : "Ecco CRM"}
+            </span>
             <span className="topbar-title">{title}</span>
           </div>
           <div className="topbar-right">
+            <span
+              className={cn(
+                "topbar-role-pill",
+                isCustomer && "role-pill-customer",
+                isAdmin && "role-pill-admin",
+              )}
+            >
+              {isCustomer ? "Mode Pelanggan" : ROLE_LABEL[currentUser.role]}
+            </span>
             <span className="topbar-date">
               {new Date().toLocaleDateString("id-ID", {
                 weekday: "long",

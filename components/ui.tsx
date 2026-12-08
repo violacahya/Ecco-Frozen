@@ -2,7 +2,14 @@
 
 import { useEffect, type ReactNode } from "react";
 import { avatarColor, cn, initials } from "@/lib/utils";
-import { STATUS_LABEL, type CustomerStatus } from "@/lib/types";
+import {
+  ORDER_STATUS_LABEL,
+  STATUS_LABEL,
+  TICKET_STATUS_LABEL,
+  type CustomerStatus,
+  type OrderStatus,
+  type TicketStatus,
+} from "@/lib/types";
 import { CloseIcon } from "./icons";
 
 export function Modal({
@@ -20,7 +27,7 @@ export function Modal({
   onClose: () => void;
   children: ReactNode;
   footer?: ReactNode;
-  size?: "sm" | "md";
+  size?: "sm" | "md" | "lg";
 }) {
   useEffect(() => {
     if (!open) return;
@@ -41,7 +48,11 @@ export function Modal({
   return (
     <div className="modal-overlay" role="presentation" onMouseDown={onClose}>
       <div
-        className={cn("modal", size === "sm" && "modal-sm")}
+        className={cn(
+          "modal",
+          size === "sm" && "modal-sm",
+          size === "lg" && "modal-lg",
+        )}
         role="dialog"
         aria-modal="true"
         aria-label={title}
@@ -87,20 +98,31 @@ export function StatusBadge({ status }: { status: CustomerStatus }) {
   return <span className={cn("badge", `badge-${status}`)}>{STATUS_LABEL[status]}</span>;
 }
 
+export function OrderStatusBadge({ status }: { status: OrderStatus }) {
+  return <span className={cn("badge", `badge-order-${status}`)}>{ORDER_STATUS_LABEL[status]}</span>;
+}
+
+export function TicketStatusBadge({ status }: { status: TicketStatus }) {
+  return <span className={cn("badge", `badge-ticket-${status}`)}>{TICKET_STATUS_LABEL[status]}</span>;
+}
+
 export function EmptyState({
   icon,
   title,
   description,
+  action,
 }: {
   icon: ReactNode;
   title: string;
   description: string;
+  action?: ReactNode;
 }) {
   return (
     <div className="empty-state">
       <span className="empty-icon">{icon}</span>
       <h3>{title}</h3>
       <p>{description}</p>
+      {action && <div className="empty-action">{action}</div>}
     </div>
   );
 }

@@ -1,4 +1,11 @@
-import type { Customer, User } from "./types";
+import type {
+  Customer,
+  CustomerActivity,
+  CustomerOrder,
+  FrozenProduct,
+  SupportTicket,
+  User,
+} from "./types";
 
 const now = new Date();
 
@@ -6,6 +13,12 @@ function daysAgo(days: number) {
   const d = new Date(now);
   d.setDate(d.getDate() - days);
   return d.toISOString();
+}
+
+function daysAhead(days: number) {
+  const d = new Date(now);
+  d.setDate(d.getDate() + days);
+  return d.toISOString().slice(0, 10);
 }
 
 export const SEED_USERS: User[] = [
@@ -36,6 +49,16 @@ export const SEED_USERS: User[] = [
     title: "Account Executive",
     createdAt: daysAgo(60),
   },
+  {
+    id: "usr_customer",
+    name: "Dewi Lestari",
+    email: "pelanggan@eccocrm.id",
+    password: "pelanggan123",
+    role: "customer",
+    title: "Purchasing Manager · PT Sumber Beku Nusantara",
+    customerId: "cst_001",
+    createdAt: daysAgo(170),
+  },
 ];
 
 export const SEED_CUSTOMERS: Customer[] = [
@@ -46,6 +69,7 @@ export const SEED_CUSTOMERS: Customer[] = [
     email: "dewi@sumberbeku.co.id",
     phone: "0812-3456-7801",
     city: "Jakarta",
+    address: "Jl. Pergudangan Cold Storage Blok C-14, Jakarta Utara",
     segment: "distributor",
     status: "aktif",
     value: 185000000,
@@ -60,6 +84,7 @@ export const SEED_CUSTOMERS: Customer[] = [
     email: "andi@lautnusantara.id",
     phone: "0813-2211-4455",
     city: "Bandung",
+    address: "Jl. Riau No. 88, Bandung Wetan",
     segment: "horeca",
     status: "aktif",
     value: 72000000,
@@ -74,6 +99,7 @@ export const SEED_CUSTOMERS: Customer[] = [
     email: "siti@segarmart.co.id",
     phone: "0857-8899-1200",
     city: "Surabaya",
+    address: "Jl. Mayjen Sungkono No. 112, Surabaya",
     segment: "retail",
     status: "aktif",
     value: 48000000,
@@ -88,6 +114,7 @@ export const SEED_CUSTOMERS: Customer[] = [
     email: "hendra@dinginsejahtera.com",
     phone: "0821-3344-7788",
     city: "Semarang",
+    address: "Kawasan Industri Candi Tahap V Blok A-9, Semarang",
     segment: "distributor",
     status: "prospek",
     value: 95000000,
@@ -102,6 +129,7 @@ export const SEED_CUSTOMERS: Customer[] = [
     email: "maya@bintanglaut.com",
     phone: "0811-9090-2323",
     city: "Bali",
+    address: "Jl. Pantai Kuta No. 25, Badung, Bali",
     segment: "horeca",
     status: "aktif",
     value: 63000000,
@@ -116,6 +144,7 @@ export const SEED_CUSTOMERS: Customer[] = [
     email: "rizky@tokobeku.id",
     phone: "0896-1122-3344",
     city: "Depok",
+    address: "Jl. Margonda Raya No. 210, Depok",
     segment: "retail",
     status: "prospek",
     value: 18500000,
@@ -130,6 +159,7 @@ export const SEED_CUSTOMERS: Customer[] = [
     email: "fajar@arktikfood.co.id",
     phone: "0818-4455-6677",
     city: "Tangerang",
+    address: "Kawasan Industri Jatake Kav. 14, Tangerang",
     segment: "industri",
     status: "aktif",
     value: 240000000,
@@ -144,6 +174,7 @@ export const SEED_CUSTOMERS: Customer[] = [
     email: "lina@dapurbunda.id",
     phone: "0878-2233-5566",
     city: "Bekasi",
+    address: "Jl. Ahmad Yani No. 41, Bekasi Selatan",
     segment: "horeca",
     status: "nonaktif",
     value: 12000000,
@@ -158,6 +189,7 @@ export const SEED_CUSTOMERS: Customer[] = [
     email: "agus@frozenmakmur.com",
     phone: "0852-7788-9900",
     city: "Medan",
+    address: "Jl. Sisingamangaraja KM 6,5 No. 19, Medan",
     segment: "distributor",
     status: "aktif",
     value: 128000000,
@@ -172,6 +204,7 @@ export const SEED_CUSTOMERS: Customer[] = [
     email: "putri@snowbite.id",
     phone: "0819-1010-2020",
     city: "Yogyakarta",
+    address: "Jl. Kaliurang KM 5,2 No. 17, Sleman, Yogyakarta",
     segment: "horeca",
     status: "prospek",
     value: 26000000,
@@ -186,6 +219,7 @@ export const SEED_CUSTOMERS: Customer[] = [
     email: "bayu@retailgroup.co.id",
     phone: "0838-4455-1122",
     city: "Jakarta",
+    address: "Jl. Jend. Sudirman Kav. 52, Jakarta Selatan",
     segment: "retail",
     status: "aktif",
     value: 39000000,
@@ -200,6 +234,7 @@ export const SEED_CUSTOMERS: Customer[] = [
     email: "citra@nordikseafood.com",
     phone: "0812-6677-8899",
     city: "Makassar",
+    address: "Jl. Nusantara Baru No. 72, Makassar",
     segment: "industri",
     status: "prospek",
     value: 156000000,
@@ -214,6 +249,7 @@ export const SEED_CUSTOMERS: Customer[] = [
     email: "doni@steakpinguin.id",
     phone: "0895-3322-1100",
     city: "Malang",
+    address: "Jl. Soekarno Hatta No. 34, Lowokwaru, Malang",
     segment: "horeca",
     status: "aktif",
     value: 21500000,
@@ -228,6 +264,7 @@ export const SEED_CUSTOMERS: Customer[] = [
     email: "intan@esceria.co.id",
     phone: "0813-5566-7788",
     city: "Palembang",
+    address: "Jl. Jend. Sudirman No. 105, Palembang",
     segment: "retail",
     status: "nonaktif",
     value: 9000000,
@@ -236,3 +273,11 @@ export const SEED_CUSTOMERS: Customer[] = [
     updatedAt: daysAgo(3),
   },
 ];
+
+export const SEED_PRODUCTS: FrozenProduct[] = [];
+
+export const SEED_ORDERS: CustomerOrder[] = [];
+
+export const SEED_ACTIVITIES: CustomerActivity[] = [];
+
+export const SEED_TICKETS: SupportTicket[] = [];
