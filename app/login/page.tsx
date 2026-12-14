@@ -4,11 +4,13 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { useApp } from "@/lib/app-context";
 import {
+  BoxIcon,
   CartIcon,
   MailIcon,
   ShieldIcon,
   SnowflakeIcon,
   SparkIcon,
+  StoreIcon,
   TrendUpIcon,
   UsersIcon,
 } from "@/components/icons";
@@ -23,7 +25,7 @@ const DEMO_ACCOUNTS = [
     password: "admin123",
     icon: ShieldIcon,
     isCustomer: false,
-    description: "Akses penuh, kelola tim & pesanan",
+    description: "Akses penuh & kelola pengguna",
   },
   {
     label: "Staff",
@@ -32,16 +34,25 @@ const DEMO_ACCOUNTS = [
     password: "staff123",
     icon: UsersIcon,
     isCustomer: false,
-    description: "Kelola data pelanggan & follow-up",
+    description: "Kelola data pelanggan & pesanan",
   },
   {
     label: "Pelanggan",
     name: "Dewi Lestari",
-    email: "pelanggan@eccocrm.id",
+    email: "pelanggan@eccofrozen.id",
     password: "pelanggan123",
-    icon: CartIcon,
+    icon: StoreIcon,
     isCustomer: true,
-    description: "Portal pelanggan: katalog, pesan produk & lacak kirim",
+    description: "Portal mitra — distributor",
+  },
+  {
+    label: "Pelanggan",
+    name: "Andi Wijaya",
+    email: "mitra@eccofrozen.id",
+    password: "mitra123",
+    icon: BoxIcon,
+    isCustomer: true,
+    description: "Portal mitra — HoReCa",
   },
 ];
 
@@ -66,7 +77,7 @@ export default function LoginPage() {
   useEffect(() => {
     if (ready && currentUser) {
       if (currentUser.role === "customer") {
-        router.replace("/catalog");
+        router.replace("/portal");
       } else {
         router.replace("/");
       }
@@ -102,7 +113,7 @@ export default function LoginPage() {
         address: regAddress,
       });
       if (res.ok) {
-        router.push("/catalog");
+        router.push("/portal");
       } else {
         setError(res.error || "Gagal mendaftar.");
         setSubmitting(false);
@@ -117,7 +128,7 @@ export default function LoginPage() {
     setSubmitting(true);
     const result = login(email, password);
     if (result.ok) {
-      router.push("/");
+      router.push(result.user?.role === "customer" ? "/portal" : "/");
     } else {
       setError(result.error ?? "Gagal masuk. Silakan coba lagi.");
       setSubmitting(false);
@@ -137,7 +148,7 @@ export default function LoginPage() {
     setSubmitting(true);
     const result = login(account.email, account.password);
     if (result.ok) {
-      router.push("/");
+      router.push(result.user?.role === "customer" ? "/portal" : "/");
     } else {
       setError(result.error ?? "Gagal masuk dengan akun demo.");
       setSubmitting(false);

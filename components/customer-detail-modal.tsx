@@ -360,18 +360,19 @@ export function CustomerDetailModal({
                 <div key={order.id} className="order-card">
                   <div className="order-card-head">
                     <div>
-                      <strong>{order.orderNumber}</strong>
+                      <strong>{order.id.toUpperCase()}</strong>
                       <p className="panel-subtitle">
-                        Dipesan {formatDate(order.createdAt)} · Estimasi kirim {order.deliveryDate}
+                        Dipesan {formatDate(order.createdAt)} · Diperbarui{" "}
+                        {formatDate(order.updatedAt)}
                       </p>
                     </div>
                     <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
                       <OrderStatusBadge status={order.status} />
-                      <strong className="cell-strong">{compactIDR(order.totalAmount)}</strong>
+                      <strong className="cell-strong">{compactIDR(order.totalAmount ?? 0)}</strong>
                     </div>
                   </div>
                   <div className="order-items-preview">
-                    {order.items.map((item) => (
+                    {(order.items ?? []).map((item) => (
                       <span key={item.productId} className="order-item-chip">
                         {item.productName} × {item.qty}
                       </span>

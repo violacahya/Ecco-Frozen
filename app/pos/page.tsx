@@ -6,18 +6,14 @@ import { useToast } from "@/components/toast";
 import { useApp } from "@/lib/app-context";
 import { cn, formatIDR, uid } from "@/lib/utils";
 import {
-  checkoutPos,
-  getCategories,
-  getPosSales,
-  getProducts,
-  voidPosSale,
-} from "@/lib/supabase/service";
-import type {
-  CategoryRow,
-  PosSaleWithItems,
-  ProductWithInventory,
-} from "@/lib/supabase/database.types";
-import type { DiscountType } from "@/lib/types";
+  PRODUCT_CATEGORIES,
+  type CustomerOrder,
+  type DiscountType,
+  type FrozenProduct,
+  type OrderItem,
+  type PaymentMethod,
+  type ProductCategory,
+} from "@/lib/types";
 import { calcPosTotals } from "@/lib/pos-utils";
 import {
   AlertIcon,
@@ -26,7 +22,6 @@ import {
   PackageIcon,
   PrinterIcon,
   QrCodeIcon,
-  RefreshIcon,
   SearchIcon,
   ShieldIcon,
   TrashIcon,
@@ -35,12 +30,13 @@ import {
 import { EmptyState, Modal, Spinner } from "@/components/ui";
 
 interface PosCartItem {
-  product: ProductWithInventory;
+  product: FrozenProduct;
   quantity: number;
 }
 
 interface HoldCart {
   id: string;
+  customerId: string;
   customerName: string;
   items: Array<{ productId: string; quantity: number }>;
   discountType: DiscountType;
@@ -48,6 +44,9 @@ interface HoldCart {
   createdAt: string;
 }
 
+type CategoryFilter = "Semua" | ProductCategory;
+
+const CATEGORY_TABS: CategoryFilter[] = ["Semua", ...PRODUCT_CATEGORIES];
 const HOLDS_KEY = "ecco_pos_holds_v1";
 
 function formatSaleTime(iso: string): string {
@@ -61,22 +60,30 @@ function formatSaleTime(iso: string): string {
 }
 
 export default function PosCashierPage() {
-  const { currentUser, isAdmin, isStaff, refreshDbProducts, settings } = useApp();
+  const {
+    currentUser,
+    isAdmin,
+    isStaff,
+    products,
+    customers,
+    resolvePrice,
+    createPosTransaction,
+    voidPosTransaction,
+    posOrders,
+    settings,
+  } = useApp();
   const { toast } = useToast();
 
   const [activeTab, setActiveTab] = useState<"pos" | "history">("pos");
-  const [products, setProducts] = useState<ProductWithInventory[]>([]);
-  const [categories, setCategories] = useState<CategoryRow[]>([]);
-  const [salesHistory, setSalesHistory] = useState<PosSaleWithItems[]>([]);
   const [loading, setLoading] = useState(true);
-  const [loadingHistory, setLoadingHistory] = useState(false);
 
   // POS State
   const [search, setSearch] = useState("");
-  const [selectedCat, setSelectedCat] = useState("semua");
+  const [category, setCategory] = useState<CategoryFilter>("Semua");
   const [cart, setCart] = useState<PosCartItem[]>([]);
+  const [customerId, setCustomerId] = useState("");
   const [customerName, setCustomerName] = useState("");
-  const [paymentMethod, setPaymentMethod] = useState<"tunai" | "transfer" | "qris">("tunai");
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("tunai");
   const [cashGiven, setCashGiven] = useState<number>(0);
   const [submittingSale, setSubmittingSale] = useState(false);
   const [discountType, setDiscountType] = useState<DiscountType>("nominal");
@@ -85,48 +92,18 @@ export default function PosCashierPage() {
 
   // Riwayat State
   const [historySearch, setHistorySearch] = useState("");
-  const [voidTarget, setVoidTarget] = useState<PosSaleWithItems | null>(null);
+  const [voidTarget, setVoidTarget] = useState<CustomerOrder | null>(null);
   const [voidReason, setVoidReason] = useState("");
   const [voiding, setVoiding] = useState(false);
 
   // Receipt Modal State
-  const [receiptSale, setReceiptSale] = useState<PosSaleWithItems | null>(null);
+  const [receiptSale, setReceiptSale] = useState<CustomerOrder | null>(null);
   const [showReceiptModal, setShowReceiptModal] = useState(false);
 
   const receiptRef = useRef<HTMLDivElement>(null);
 
-  const loadData = async () => {
-    setLoading(true);
-    try {
-      const [prods, cats] = await Promise.all([
-        getProducts(false), // only active products
-        getCategories(),
-      ]);
-      setProducts(prods);
-      setCategories(cats);
-    } catch (err) {
-      console.error(err);
-      toast("Gagal memuat produk untuk POS", "error");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const loadHistory = async () => {
-    setLoadingHistory(true);
-    try {
-      const sales = await getPosSales(100);
-      setSalesHistory(sales);
-    } catch (err) {
-      console.error(err);
-      toast("Gagal memuat riwayat transaksi POS", "error");
-    } finally {
-      setLoadingHistory(false);
-    }
-  };
-
   useEffect(() => {
-    loadData();
+    setLoading(false);
     try {
       const raw = window.localStorage.getItem(HOLDS_KEY);
       if (raw) {
@@ -138,16 +115,34 @@ export default function PosCashierPage() {
     }
   }, []);
 
+  const selectedCustomer = useMemo(
+    () => customers.find((customer) => customer.id === customerId) ?? null,
+    [customers, customerId],
+  );
+
+  const priceOf = (product: FrozenProduct) =>
+    resolvePrice(product, selectedCustomer?.id ?? null);
+
+  // Segarkan referensi produk di keranjang mengikuti data stok terbaru.
   useEffect(() => {
-    if (activeTab === "history") {
-      loadHistory();
-    }
-  }, [activeTab]);
+    setCart((prev) =>
+      prev
+        .filter((line) => products.some((product) => product.id === line.product.id))
+        .map((line) => {
+          const latest = products.find((product) => product.id === line.product.id)!;
+          return latest === line.product ? line : { ...line, product: latest };
+        }),
+    );
+  }, [products]);
 
   // Calculations
   const subtotal = useMemo(() => {
-    return cart.reduce((sum, item) => sum + item.product.price * item.quantity, 0);
-  }, [cart]);
+    return cart.reduce(
+      (sum, item) =>
+        sum + resolvePrice(item.product, selectedCustomer?.id ?? null) * item.quantity,
+      0,
+    );
+  }, [cart, resolvePrice, selectedCustomer?.id]);
 
   const totals = useMemo(
     () =>
@@ -169,11 +164,14 @@ export default function PosCashierPage() {
 
   const filteredHistory = useMemo(() => {
     const query = historySearch.trim().toLowerCase();
-    if (!query) return salesHistory;
-    return salesHistory.filter((sale) =>
-      `${sale.sale_number} ${sale.customer_name || ""}`.toLowerCase().includes(query),
+    const sorted = [...posOrders].sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
     );
-  }, [salesHistory, historySearch]);
+    if (!query) return sorted;
+    return sorted.filter((sale) =>
+      `${sale.orderNumber} ${sale.customerName || ""}`.toLowerCase().includes(query),
+    );
+  }, [posOrders, historySearch]);
 
   const persistHolds = (next: HoldCart[]) => {
     setHolds(next);
@@ -185,7 +183,7 @@ export default function PosCashierPage() {
   };
 
   // Cart operations
-  const addToCart = (product: ProductWithInventory) => {
+  const addToCart = (product: FrozenProduct) => {
     if (product.stock <= 0) {
       toast(`Stok '${product.name}' sudah habis`, "error");
       return;
@@ -235,14 +233,10 @@ export default function PosCashierPage() {
   const clearCart = () => {
     setCart([]);
     setCashGiven(0);
+    setCustomerId("");
     setCustomerName("");
     setDiscountType("nominal");
     setDiscountValue(0);
-  };
-
-  // Quick cash buttons
-  const setQuickCash = (amount: number) => {
-    setCashGiven(amount);
   };
 
   // Hold / park cart
@@ -253,7 +247,8 @@ export default function PosCashierPage() {
     }
     const hold: HoldCart = {
       id: uid("hold"),
-      customerName: customerName.trim(),
+      customerId,
+      customerName: selectedCustomer?.name ?? customerName.trim(),
       items: cart.map((item) => ({
         productId: item.product.id,
         quantity: item.quantity,
@@ -292,6 +287,7 @@ export default function PosCashierPage() {
     }
 
     setCart(restored);
+    setCustomerId(hold.customerId && customers.some((c) => c.id === hold.customerId) ? hold.customerId : "");
     setCustomerName(hold.customerName);
     setDiscountType(hold.discountType ?? "nominal");
     setDiscountValue(Number(hold.discountValue) || 0);
@@ -311,7 +307,7 @@ export default function PosCashierPage() {
   };
 
   // Submit checkout POS
-  const handleProcessSale = async () => {
+  const handleProcessSale = () => {
     if (cart.length === 0) {
       toast("Keranjang belanja kasir masih kosong", "error");
       return;
@@ -327,32 +323,37 @@ export default function PosCashierPage() {
 
     setSubmittingSale(true);
     try {
-      const res = await checkoutPos({
-        cashierId: currentUser?.id || "stf_001",
-        cashierName: currentUser?.name || "Kasir Ecco",
+      const items: OrderItem[] = cart.map((line) => ({
+        productId: line.product.id,
+        productName: line.product.name,
+        unit: line.product.unit,
+        qty: line.quantity,
+        price: priceOf(line.product),
+      }));
+
+      const result = createPosTransaction({
+        customerId: selectedCustomer?.id,
+        customerName:
+          selectedCustomer?.name || customerName.trim() || "Pelanggan Umum (Walk-in)",
+        items,
         paymentMethod,
-        amountPaid: paymentMethod === "tunai" ? cashGiven : totalAmount,
-        customerName: customerName.trim() || "Pelanggan Umum",
+        cashPaid: paymentMethod === "tunai" ? cashGiven : totalAmount,
+        change: paymentMethod === "tunai" ? changeAmount : 0,
         discountType: totals.discountAmount > 0 ? discountType : undefined,
         discountValue: totals.discountAmount > 0 ? discountValue : undefined,
         taxEnabled: settings.taxEnabled,
         taxPercent: settings.taxPercent,
-        items: cart.map((i) => ({
-          productId: i.product.id,
-          quantity: i.quantity,
-        })),
       });
 
-      if (!res.ok || !res.sale) {
-        toast(res.error || "Gagal memproses transaksi kasir", "error");
-      } else {
-        toast("Transaksi berhasil! Stok diperbarui otomatis.", "success");
-        setReceiptSale(res.sale);
-        setShowReceiptModal(true);
-        clearCart();
-        await loadData();
-        await refreshDbProducts();
+      if (!result.ok || !result.data) {
+        toast(result.error || "Gagal memproses transaksi kasir", "error");
+        return;
       }
+
+      toast("Transaksi berhasil! Stok diperbarui otomatis.", "success");
+      setReceiptSale(result.data);
+      setShowReceiptModal(true);
+      clearCart();
     } catch (err: any) {
       toast(err.message || "Terjadi kesalahan", "error");
     } finally {
@@ -361,11 +362,11 @@ export default function PosCashierPage() {
   };
 
   // Void transaksi & kembalikan stok
-  const handleVoidSale = async () => {
+  const handleVoidSale = () => {
     if (!voidTarget) return;
     setVoiding(true);
     try {
-      const res = await voidPosSale(
+      const res = voidPosTransaction(
         voidTarget.id,
         voidReason.trim() || "Dibatalkan oleh kasir",
         currentUser?.name || "Kasir",
@@ -375,14 +376,11 @@ export default function PosCashierPage() {
         return;
       }
       toast(
-        `Transaksi ${voidTarget.sale_number} dibatalkan. Stok produk dikembalikan otomatis.`,
+        `Transaksi ${voidTarget.orderNumber} dibatalkan. Stok produk dikembalikan otomatis.`,
         "success",
       );
       setVoidTarget(null);
       setVoidReason("");
-      await loadHistory();
-      await loadData();
-      await refreshDbProducts();
     } catch (err: any) {
       toast(err.message || "Terjadi kesalahan saat void transaksi", "error");
     } finally {
@@ -397,30 +395,22 @@ export default function PosCashierPage() {
 
   // Filtered products for catalog
   const filteredProducts = useMemo(() => {
+    const query = search.trim().toLowerCase();
     return products.filter((p) => {
-      if (search.trim()) {
-        const q = search.toLowerCase();
-        const matchName = p.name.toLowerCase().includes(q);
-        const matchCat = p.category?.name.toLowerCase().includes(q);
-        if (!matchName && !matchCat) return false;
-      }
-      if (selectedCat !== "semua" && p.category_id !== selectedCat) {
-        return false;
-      }
-      return true;
+      if (category !== "Semua" && p.category !== category) return false;
+      if (!query) return true;
+      return `${p.name} ${p.sku} ${p.description}`.toLowerCase().includes(query);
     });
-  }, [products, search, selectedCat]);
+  }, [products, search, category]);
 
   const receiptSubtotal = receiptSale
     ? typeof receiptSale.subtotal === "number"
       ? receiptSale.subtotal
-      : (receiptSale.items || []).reduce(
-          (sum, item) => sum + item.subtotal,
-          0,
-        ) || receiptSale.total_amount
+      : receiptSale.items.reduce((sum, item) => sum + item.price * item.qty, 0) ||
+        receiptSale.totalAmount
     : 0;
-  const receiptDiscount = receiptSale?.discount_amount ?? 0;
-  const receiptTax = receiptSale?.tax_amount ?? 0;
+  const receiptDiscount = receiptSale?.discountAmount ?? 0;
+  const receiptTax = receiptSale?.taxAmount ?? 0;
 
   if (!isAdmin && !isStaff) {
     return (
@@ -437,7 +427,7 @@ export default function PosCashierPage() {
   return (
     <AppShell
       title="Aplikasi Kasir POS (Point of Sale)"
-      subtitle="Sistem kasir offline & takeaway Ecco Frozen Food terhubung langsung dengan inventaris database."
+      subtitle="Sistem kasir offline & takeaway Ecco Frozen Food terhubung langsung dengan inventaris."
       actions={
         <div style={{ display: "flex", gap: "0.5rem" }}>
           <button
@@ -480,26 +470,17 @@ export default function PosCashierPage() {
                   aria-label="Cari riwayat transaksi"
                 />
               </div>
-              <button
-                type="button"
-                className="btn btn-ghost"
-                onClick={loadHistory}
-                disabled={loadingHistory}
-              >
-                <RefreshIcon size={16} />
-                <span>Segarkan</span>
-              </button>
             </div>
           </div>
 
-          {loadingHistory ? (
+          {loading ? (
             <div style={{ padding: "3rem", textAlign: "center" }}>
               <Spinner />
               <p style={{ marginTop: "0.5rem", color: "var(--muted)" }}>
                 Memuat riwayat transaksi kasir...
               </p>
             </div>
-          ) : salesHistory.length === 0 ? (
+          ) : posOrders.length === 0 ? (
             <EmptyState
               icon={<WalletIcon size={36} />}
               title="Belum Ada Transaksi POS"
@@ -527,35 +508,35 @@ export default function PosCashierPage() {
                 </thead>
                 <tbody>
                   {filteredHistory.map((s) => {
-                    const isVoid = s.status === "void";
+                    const isVoid = s.status === "dibatalkan";
                     return (
                       <tr key={s.id} className={isVoid ? "pos-row-void" : undefined}>
                         <td>
-                          <div style={{ fontWeight: 600 }}>{s.sale_number}</div>
+                          <div style={{ fontWeight: 600 }}>{s.orderNumber}</div>
                           {isVoid && (
                             <div className="pos-void-note">
-                              VOID{s.void_reason ? ` · ${s.void_reason}` : ""}
+                              VOID{s.voidReason ? ` · ${s.voidReason}` : ""}
                             </div>
                           )}
                         </td>
                         <td style={{ fontSize: "0.85rem", color: "var(--muted)" }}>
-                          {formatSaleTime(s.created_at)}
+                          {formatSaleTime(s.createdAt)}
                         </td>
-                        <td>{s.cashier_name}</td>
-                        <td>{s.customer_name || "Pelanggan Umum"}</td>
+                        <td>{s.cashierName || "Kasir"}</td>
+                        <td>{s.customerName || "Pelanggan Umum"}</td>
                         <td>
                           <span
                             className={cn(
                               "badge",
-                              s.payment_method === "tunai"
+                              (s.paymentMethod ?? "tunai") === "tunai"
                                 ? "badge-aktif"
-                                : s.payment_method === "qris"
+                                : (s.paymentMethod ?? "tunai") === "qris"
                                 ? "badge-order-menunggu"
                                 : "badge-prospek",
                             )}
                             style={{ textTransform: "uppercase" }}
                           >
-                            {s.payment_method}
+                            {s.paymentMethod ?? "tunai"}
                           </span>
                         </td>
                         <td
@@ -565,7 +546,7 @@ export default function PosCashierPage() {
                             textDecoration: isVoid ? "line-through" : undefined,
                           }}
                         >
-                          {formatIDR(s.total_amount)}
+                          {formatIDR(s.totalAmount)}
                         </td>
                         <td style={{ textAlign: "right" }}>
                           <div className="pos-row-actions">
@@ -608,43 +589,35 @@ export default function PosCashierPage() {
         <div className="pos-layout">
           {/* KOLOM KIRI: PRODUK & KATALOG */}
           <section className="pos-catalog">
-            {/* Search and Category filter */}
             <div className="panel pos-toolbar">
               <div className="pos-search">
                 <SearchIcon size={16} />
                 <input
                   type="text"
-                  placeholder="Ketik nama produk atau kategori..."
+                  placeholder="Ketik nama produk, SKU, atau kategori..."
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   aria-label="Cari produk"
                 />
               </div>
 
-              <select
-                className="pos-select"
-                value={selectedCat}
-                onChange={(e) => setSelectedCat(e.target.value)}
-                aria-label="Filter kategori produk"
-              >
-                <option value="semua">Semua Kategori</option>
-                {categories.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
+              <div className="pos-tabs" role="tablist" aria-label="Filter kategori produk">
+                {CATEGORY_TABS.map((tab) => (
+                  <button
+                    key={tab}
+                    type="button"
+                    role="tab"
+                    aria-selected={category === tab}
+                    className={cn("pos-tab", category === tab && "pos-tab-active")}
+                    onClick={() => setCategory(tab)}
+                  >
+                    {tab}
+                  </button>
                 ))}
-              </select>
+              </div>
             </div>
 
-            {/* Product Grid */}
-            {loading ? (
-              <div className="panel" style={{ padding: "3rem", textAlign: "center" }}>
-                <Spinner />
-                <p style={{ marginTop: "0.5rem", color: "var(--muted)" }}>
-                  Memuat katalog produk kasir...
-                </p>
-              </div>
-            ) : filteredProducts.length === 0 ? (
+            {filteredProducts.length === 0 ? (
               <div className="panel">
                 <EmptyState
                   icon={<PackageIcon size={36} />}
@@ -676,17 +649,7 @@ export default function PosCashierPage() {
                       )}
 
                       <div className="pos-product-image">
-                        {p.image_url ? (
-                          <img
-                            src={p.image_url}
-                            alt={p.name}
-                            onError={(e) => {
-                              (e.target as HTMLElement).style.display = "none";
-                            }}
-                          />
-                        ) : (
-                          <PackageIcon size={24} />
-                        )}
+                        <PackageIcon size={24} />
                       </div>
 
                       <div className="pos-product-name">{p.name}</div>
@@ -703,7 +666,7 @@ export default function PosCashierPage() {
                         </span>
                       </div>
 
-                      <div className="pos-product-price">{formatIDR(p.price)}</div>
+                      <div className="pos-product-price">{formatIDR(priceOf(p))}</div>
                     </button>
                   );
                 })}
@@ -733,15 +696,30 @@ export default function PosCashierPage() {
                 )}
               </div>
 
-              {/* Customer Name Input */}
-              <div className="pos-cart-customer">
-                <input
-                  type="text"
-                  className="pos-input"
-                  placeholder="Nama Pelanggan / Nomor Antrean (Opsional)"
-                  value={customerName}
-                  onChange={(e) => setCustomerName(e.target.value)}
-                />
+              {/* Pelanggan */}
+              <div className="pos-cart-customer" style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+                <select
+                  className="pos-select"
+                  value={customerId}
+                  onChange={(e) => setCustomerId(e.target.value)}
+                  aria-label="Pilih pelanggan"
+                >
+                  <option value="">Pelanggan Umum (Walk-in)</option>
+                  {customers.map((customer) => (
+                    <option key={customer.id} value={customer.id}>
+                      {customer.name} — {customer.company}
+                    </option>
+                  ))}
+                </select>
+                {!selectedCustomer && (
+                  <input
+                    type="text"
+                    className="pos-input"
+                    placeholder="Nama Pelanggan / Nomor Antrean (Opsional)"
+                    value={customerName}
+                    onChange={(e) => setCustomerName(e.target.value)}
+                  />
+                )}
               </div>
 
               {/* Hold / Parked Carts */}
@@ -801,7 +779,7 @@ export default function PosCashierPage() {
                       <div className="pos-cart-item-info">
                         <div className="pos-cart-item-name">{product.name}</div>
                         <div className="pos-cart-item-price">
-                          {formatIDR(product.price)} / {product.unit}
+                          {formatIDR(priceOf(product))} / {product.unit}
                         </div>
                       </div>
 
@@ -841,7 +819,7 @@ export default function PosCashierPage() {
 
                       {/* Subtotal */}
                       <div className="pos-cart-item-subtotal">
-                        {formatIDR(product.price * quantity)}
+                        {formatIDR(priceOf(product) * quantity)}
                       </div>
 
                       {/* Remove Button */}
@@ -972,28 +950,28 @@ export default function PosCashierPage() {
                       <button
                         type="button"
                         className="btn btn-ghost pos-btn-xs"
-                        onClick={() => setQuickCash(totalAmount)}
+                        onClick={() => setCashGiven(totalAmount)}
                       >
                         Uang Pas
                       </button>
                       <button
                         type="button"
                         className="btn btn-ghost pos-btn-xs"
-                        onClick={() => setQuickCash(50000)}
+                        onClick={() => setCashGiven(50000)}
                       >
                         50rb
                       </button>
                       <button
                         type="button"
                         className="btn btn-ghost pos-btn-xs"
-                        onClick={() => setQuickCash(100000)}
+                        onClick={() => setCashGiven(100000)}
                       >
                         100rb
                       </button>
                       <button
                         type="button"
                         className="btn btn-ghost pos-btn-xs"
-                        onClick={() => setQuickCash(200000)}
+                        onClick={() => setCashGiven(200000)}
                       >
                         200rb
                       </button>
@@ -1115,11 +1093,11 @@ export default function PosCashierPage() {
               <div style={{ borderBottom: "1px dashed #000", margin: "0.5rem 0" }} />
 
               <div style={{ fontSize: "11px" }}>
-                <div>No. Trx : {receiptSale.sale_number}</div>
-                <div>Waktu   : {formatSaleTime(receiptSale.created_at)}</div>
-                <div>Kasir   : {receiptSale.cashier_name}</div>
-                <div>Plg     : {receiptSale.customer_name || "Umum"}</div>
-                {receiptSale.status === "void" && <div>Status  : VOID / DIBATALKAN</div>}
+                <div>No. Trx : {receiptSale.orderNumber}</div>
+                <div>Waktu   : {formatSaleTime(receiptSale.createdAt)}</div>
+                <div>Kasir   : {receiptSale.cashierName || "Kasir"}</div>
+                <div>Plg     : {receiptSale.customerName || "Umum"}</div>
+                {receiptSale.status === "dibatalkan" && <div>Status  : VOID / DIBATALKAN</div>}
               </div>
 
               <div style={{ borderBottom: "1px dashed #000", margin: "0.5rem 0" }} />
@@ -1128,12 +1106,12 @@ export default function PosCashierPage() {
               <div>
                 {(receiptSale.items || []).map((item, idx) => (
                   <div key={idx} style={{ marginBottom: "0.3rem" }}>
-                    <div style={{ fontWeight: 600 }}>{item.product_name}</div>
+                    <div style={{ fontWeight: 600 }}>{item.productName}</div>
                     <div style={{ display: "flex", justifyContent: "space-between" }}>
                       <span>
-                        {item.quantity} x {item.price.toLocaleString("id-ID")}
+                        {item.qty} {item.unit} x {item.price.toLocaleString("id-ID")}
                       </span>
-                      <span>Rp {item.subtotal.toLocaleString("id-ID")}</span>
+                      <span>Rp {(item.qty * item.price).toLocaleString("id-ID")}</span>
                     </div>
                   </div>
                 ))}
@@ -1158,36 +1136,36 @@ export default function PosCashierPage() {
               )}
               <div style={{ display: "flex", justifyContent: "space-between", fontWeight: "bold" }}>
                 <span>TOTAL:</span>
-                <span>Rp {receiptSale.total_amount.toLocaleString("id-ID")}</span>
+                <span>Rp {receiptSale.totalAmount.toLocaleString("id-ID")}</span>
               </div>
 
               <div style={{ display: "flex", justifyContent: "space-between" }}>
-                <span>Bayar ({receiptSale.payment_method.toUpperCase()}):</span>
-                <span>Rp {receiptSale.amount_paid.toLocaleString("id-ID")}</span>
+                <span>Bayar ({(receiptSale.paymentMethod ?? "tunai").toUpperCase()}):</span>
+                <span>Rp {(receiptSale.cashPaid ?? receiptSale.totalAmount).toLocaleString("id-ID")}</span>
               </div>
 
-              {receiptSale.payment_method === "tunai" && (
+              {receiptSale.paymentMethod === "tunai" && (
                 <div style={{ display: "flex", justifyContent: "space-between" }}>
                   <span>Kembali:</span>
-                  <span>Rp {receiptSale.change_amount.toLocaleString("id-ID")}</span>
+                  <span>Rp {(receiptSale.change ?? 0).toLocaleString("id-ID")}</span>
                 </div>
               )}
 
-              {receiptSale.status === "void" && (
+              {receiptSale.status === "dibatalkan" && (
                 <>
                   <div style={{ borderBottom: "1px dashed #000", margin: "0.5rem 0" }} />
                   <div style={{ textAlign: "center", fontWeight: "bold" }}>
                     *** TRANSAKSI DIBATALKAN (VOID) ***
                   </div>
-                  {receiptSale.void_reason && (
+                  {receiptSale.voidReason && (
                     <div style={{ textAlign: "center", fontSize: "11px" }}>
-                      Alasan: {receiptSale.void_reason}
+                      Alasan: {receiptSale.voidReason}
                     </div>
                   )}
                 </>
               )}
 
-              {receiptSale.payment_method === "transfer" && settings.bankAccounts.length > 0 && (
+              {receiptSale.paymentMethod === "transfer" && settings.bankAccounts.length > 0 && (
                 <>
                   <div style={{ borderBottom: "1px dashed #000", margin: "0.5rem 0" }} />
                   <div style={{ fontSize: "11px" }}>
@@ -1259,13 +1237,13 @@ export default function PosCashierPage() {
           <div>
             <div className="pos-void-summary">
               <div>
-                <strong>{voidTarget.sale_number}</strong>
+                <strong>{voidTarget.orderNumber}</strong>
                 <small>
-                  {voidTarget.customer_name || "Pelanggan Umum"} ·{" "}
-                  {formatSaleTime(voidTarget.created_at)}
+                  {voidTarget.customerName || "Pelanggan Umum"} ·{" "}
+                  {formatSaleTime(voidTarget.createdAt)}
                 </small>
               </div>
-              <strong>{formatIDR(voidTarget.total_amount)}</strong>
+              <strong>{formatIDR(voidTarget.totalAmount)}</strong>
             </div>
 
             <label className="pos-label" htmlFor="pos-void-reason">

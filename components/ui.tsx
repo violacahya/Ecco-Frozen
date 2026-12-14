@@ -99,11 +99,19 @@ export function StatusBadge({ status }: { status: CustomerStatus }) {
 }
 
 export function OrderStatusBadge({ status }: { status: OrderStatus }) {
-  return <span className={cn("badge", `badge-order-${status}`)}>{ORDER_STATUS_LABEL[status]}</span>;
+  return (
+    <span className={cn("badge order-badge", `order-${status}`)}>
+      {ORDER_STATUS_LABEL[status]}
+    </span>
+  );
 }
 
 export function TicketStatusBadge({ status }: { status: TicketStatus }) {
-  return <span className={cn("badge", `badge-ticket-${status}`)}>{TICKET_STATUS_LABEL[status]}</span>;
+  return (
+    <span className={cn("badge", `badge-ticket-${status}`)}>
+      {TICKET_STATUS_LABEL[status]}
+    </span>
+  );
 }
 
 export function EmptyState({

@@ -57,7 +57,7 @@ export function CustomerPortalHome() {
     () =>
       myOrders
         .filter((o) => o.status !== "dibatalkan")
-        .reduce((sum, o) => sum + o.totalAmount, 0),
+        .reduce((sum, o) => sum + (o.totalAmount ?? 0), 0),
     [myOrders],
   );
 
@@ -200,16 +200,16 @@ export function CustomerPortalHome() {
             <div>
               <div className="order-card-head">
                 <div>
-                  <strong style={{ fontSize: "15px" }}>{latestActiveOrder.orderNumber}</strong>
+                  <strong style={{ fontSize: "15px" }}>{latestActiveOrder.id.toUpperCase()}</strong>
                   <p className="panel-subtitle">
-                    Estimasi tiba {latestActiveOrder.deliveryDate} · Suhu truk{" "}
-                    <strong>{latestActiveOrder.coldChainTemp}</strong>
+                    Diperbarui {formatDate(latestActiveOrder.updatedAt)} · Rantai dingin{" "}
+                    <strong>-18°C</strong>
                   </p>
                 </div>
                 <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
                   <OrderStatusBadge status={latestActiveOrder.status} />
                   <strong className="cell-strong">
-                    {formatIDR(latestActiveOrder.totalAmount)}
+                    {formatIDR(latestActiveOrder.totalAmount ?? 0)}
                   </strong>
                 </div>
               </div>
@@ -239,7 +239,7 @@ export function CustomerPortalHome() {
               )}
 
               <div className="order-items-preview">
-                {latestActiveOrder.items.map((item) => (
+                {(latestActiveOrder.items ?? []).map((item) => (
                   <span key={item.productId} className="order-item-chip">
                     {item.productName} × {item.qty}
                   </span>

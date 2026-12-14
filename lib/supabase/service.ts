@@ -71,7 +71,11 @@ function frozenToDemoProduct(
 ): ProductWithInventory {
   const now = new Date().toISOString();
   const category =
-    categories.find((cat) => cat.slug === product.category) ?? null;
+    categories.find(
+      (cat) =>
+        cat.slug.toLowerCase() === String(product.category).toLowerCase() ||
+        cat.name.toLowerCase().includes(String(product.category).toLowerCase()),
+    ) ?? null;
   return {
     id: product.id,
     category_id: category?.id ?? null,

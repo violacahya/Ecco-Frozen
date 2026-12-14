@@ -1,10 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import Link from "next/link";
 import { AppShell } from "@/components/app-shell";
 import { CustomerFormModal } from "@/components/customer-form-modal";
-import { CustomerDetailModal } from "@/components/customer-detail-modal";
+import { CustomerPricesModal } from "@/components/customer-prices-modal";
 import { Avatar, EmptyState, Modal, StatusBadge } from "@/components/ui";
 import { useToast } from "@/components/toast";
 import { useApp } from "@/lib/app-context";
@@ -22,50 +21,33 @@ import {
   ChevronRightIcon,
   DownloadIcon,
   EditIcon,
-  EyeIcon,
   FilterIcon,
-  GridIcon,
-  ListIcon,
   MailIcon,
-  MapPinIcon,
   PhoneIcon,
   PlusIcon,
+  PriceTagIcon,
   SearchIcon,
-  ShieldIcon,
   TrashIcon,
-  UserCheckIcon,
   UsersIcon,
 } from "@/components/icons";
 
 const PAGE_SIZE = 8;
 
 type SortKey = "recent" | "name" | "value";
-type ViewMode = "table" | "grid";
 
 export default function CustomersPage() {
-  const { customers, users, deleteCustomer, isAdmin, isCustomer } = useApp();
+  const { customers, users, customerPrices, deleteCustomer, isAdmin } = useApp();
   const { toast } = useToast();
 
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<"semua" | CustomerStatus>("semua");
   const [segment, setSegment] = useState<"semua" | CustomerSegment>("semua");
-  const [cityFilter, setCityFilter] = useState<string>("semua");
   const [sort, setSort] = useState<SortKey>("recent");
-  const [viewMode, setViewMode] = useState<ViewMode>("table");
   const [page, setPage] = useState(1);
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Customer | null>(null);
-  const [viewing, setViewing] = useState<Customer | null>(null);
+  const [pricingCustomer, setPricingCustomer] = useState<Customer | null>(null);
   const [deleting, setDeleting] = useState<Customer | null>(null);
-
-  useEffect(() => {
-    setPage(1);
-  }, [search, status, segment, cityFilter, sort]);
-
-  const cities = useMemo(
-    () => Array.from(new Set(customers.map((c) => c.city))).sort((a, b) => a.localeCompare(b)),
-    [customers],
-  );
 
   const portalCustomerIds = useMemo(() => {
     const ids = new Set<string>();
@@ -74,6 +56,18 @@ export default function CustomersPage() {
     }
     return ids;
   }, [users]);
+
+  const priceCountByCustomer = useMemo(() => {
+    const map = new Map<string, number>();
+    customerPrices.forEach((entry) => {
+      map.set(entry.customerId, (map.get(entry.customerId) ?? 0) + 1);
+    });
+    return map;
+  }, [customerPrices]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [search, status, segment, sort]);
 
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -86,8 +80,7 @@ export default function CustomersPage() {
           .includes(query);
       const matchesStatus = status === "semua" || customer.status === status;
       const matchesSegment = segment === "semua" || customer.segment === segment;
-      const matchesCity = cityFilter === "semua" || customer.city === cityFilter;
-      return matchesQuery && matchesStatus && matchesSegment && matchesCity;
+      return matchesQuery && matchesStatus && matchesSegment;
     });
 
     return list.sort((a, b) => {
@@ -95,7 +88,7 @@ export default function CustomersPage() {
       if (sort === "value") return b.value - a.value;
       return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
     });
-  }, [customers, search, status, segment, cityFilter, sort]);
+  }, [customers, search, status, segment, sort]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const currentPage = Math.min(page, totalPages);
@@ -109,30 +102,6 @@ export default function CustomersPage() {
     }),
     [filtered],
   );
-
-  const viewingCustomer = useMemo(
-    () => (viewing ? customers.find((c) => c.id === viewing.id) ?? null : null),
-    [viewing, customers],
-  );
-
-  if (isCustomer) {
-    return (
-      <AppShell title="Pelanggan" subtitle="Halaman khusus tim internal Ecco CRM.">
-        <div className="panel">
-          <EmptyState
-            icon={<ShieldIcon size={26} />}
-            title="Halaman khusus tim CRM"
-            description="Anda sedang masuk menggunakan akun Portal Pelanggan. Silakan gunakan menu Katalog Produk atau Pesanan Saya."
-            action={
-              <Link href="/" className="btn btn-primary btn-sm">
-                Kembali ke Portal Saya
-              </Link>
-            }
-          />
-        </div>
-      </AppShell>
-    );
-  }
 
   const openAdd = () => {
     setEditing(null);
@@ -174,7 +143,7 @@ export default function CustomersPage() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `ecco-crm-pelanggan-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.download = `ecco-frozen-pelanggan-${new Date().toISOString().slice(0, 10)}.csv`;
     link.click();
     URL.revokeObjectURL(url);
     toast(`${filtered.length} data pelanggan diekspor ke CSV.`);
@@ -183,27 +152,9 @@ export default function CustomersPage() {
   return (
     <AppShell
       title="Pelanggan"
-      subtitle="Kelola data pelanggan, status kerja sama, log follow-up, dan nilai kontrak."
+      subtitle="Kelola data pelanggan, status kerja sama, dan nilai kontrak dalam satu tempat."
       actions={
         <>
-          <div className="view-toggle" role="group" aria-label="Mode tampilan">
-            <button
-              type="button"
-              className={cn("view-toggle-btn", viewMode === "table" && "active")}
-              onClick={() => setViewMode("table")}
-            >
-              <ListIcon size={15} />
-              Tabel
-            </button>
-            <button
-              type="button"
-              className={cn("view-toggle-btn", viewMode === "grid" && "active")}
-              onClick={() => setViewMode("grid")}
-            >
-              <GridIcon size={15} />
-              Kartu
-            </button>
-          </div>
           <button type="button" className="btn btn-ghost" onClick={exportCsv}>
             <DownloadIcon size={18} />
             Ekspor CSV
@@ -274,19 +225,6 @@ export default function CustomersPage() {
             </select>
 
             <select
-              value={cityFilter}
-              onChange={(event) => setCityFilter(event.target.value)}
-              aria-label="Filter kota"
-            >
-              <option value="semua">Semua kota</option>
-              {cities.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-
-            <select
               value={sort}
               onChange={(event) => setSort(event.target.value as SortKey)}
               aria-label="Urutkan"
@@ -306,188 +244,111 @@ export default function CustomersPage() {
           />
         ) : (
           <>
-            {viewMode === "table" ? (
-              <div className="table-wrap">
-                <table className="data-table data-table-lg">
-                  <thead>
-                    <tr>
-                      <th>Pelanggan</th>
-                      <th>Kontak</th>
-                      <th>Kota</th>
-                      <th>Segmen</th>
-                      <th>Status</th>
-                      <th className="cell-right">Nilai</th>
-                      <th>Diperbarui</th>
-                      <th className="cell-right">Aksi</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {rows.map((customer) => (
-                      <tr
-                        key={customer.id}
-                        className="clickable-row"
-                        onClick={() => setViewing(customer)}
-                      >
-                        <td>
-                          <div className="person-cell">
-                            <Avatar name={customer.name} id={customer.id} size="md" />
-                            <div>
-                              <span className="person-name">{customer.name}</span>
-                              <span className="person-sub">{customer.company}</span>
+            <div className="table-wrap">
+              <table className="data-table data-table-lg">
+                <thead>
+                  <tr>
+                    <th>Pelanggan</th>
+                    <th>Kontak</th>
+                    <th>Kota</th>
+                    <th>Segmen</th>
+                    <th>Status</th>
+                    <th className="cell-right">Nilai</th>
+                    <th>Diperbarui</th>
+                    <th className="cell-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((customer) => (
+                    <tr key={customer.id}>
+                      <td>
+                        <div className="person-cell">
+                          <Avatar name={customer.name} id={customer.id} size="md" />
+                          <div>
+                            <span className="person-name">
+                              {customer.name}
                               {portalCustomerIds.has(customer.id) && (
-                                <span className="portal-active-tag">
-                                  <UserCheckIcon size={11} />
-                                  Portal Aktif
+                                <span
+                                  className="segment-pill"
+                                  style={{ marginLeft: 6, fontSize: 10 }}
+                                  title="Terhubung dengan akun portal pelanggan"
+                                >
+                                  Portal
                                 </span>
                               )}
-                            </div>
-                          </div>
-                        </td>
-                        <td>
-                          <div className="contact-cell">
-                            <span>
-                              <MailIcon size={14} />
-                              {customer.email}
                             </span>
-                            <span>
-                              <PhoneIcon size={14} />
-                              {customer.phone}
-                            </span>
+                            <span className="person-sub">{customer.company}</span>
                           </div>
-                        </td>
-                        <td className="cell-muted">{customer.city}</td>
-                        <td>
-                          <span className={cn("segment-pill", `segment-${customer.segment}`)}>
-                            {SEGMENT_LABEL[customer.segment]}
-                          </span>
-                        </td>
-                        <td>
-                          <StatusBadge status={customer.status} />
-                        </td>
-                        <td className="cell-right cell-strong">{compactIDR(customer.value)}</td>
-                        <td className="cell-muted">{formatDate(customer.updatedAt)}</td>
-                        <td onClick={(e) => e.stopPropagation()}>
-                          <div className="row-actions">
-                            <button
-                              type="button"
-                              className="icon-button"
-                              title="Detail 360°"
-                              aria-label={`Detail ${customer.name}`}
-                              onClick={() => setViewing(customer)}
-                            >
-                              <EyeIcon size={16} />
-                            </button>
-                            <button
-                              type="button"
-                              className="icon-button"
-                              title="Edit pelanggan"
-                              aria-label={`Edit ${customer.name}`}
-                              onClick={() => openEdit(customer)}
-                            >
-                              <EditIcon size={16} />
-                            </button>
-                            <button
-                              type="button"
-                              className="icon-button icon-button-danger"
-                              title={isAdmin ? "Hapus pelanggan" : "Hanya admin dapat menghapus"}
-                              aria-label={`Hapus ${customer.name}`}
-                              disabled={!isAdmin}
-                              onClick={() => setDeleting(customer)}
-                            >
-                              <TrashIcon size={16} />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ) : (
-              <div className="customer-card-grid">
-                {rows.map((customer) => (
-                  <article
-                    key={customer.id}
-                    className="customer-card clickable-row"
-                    onClick={() => setViewing(customer)}
-                  >
-                    <div className="customer-card-top">
-                      <div className="person-cell">
-                        <Avatar name={customer.name} id={customer.id} size="md" />
-                        <div>
-                          <span className="person-name">{customer.name}</span>
-                          <span className="person-sub">{customer.company}</span>
                         </div>
-                      </div>
-                      <StatusBadge status={customer.status} />
-                    </div>
-
-                    <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", alignItems: "center" }}>
-                      <span className={cn("segment-pill", `segment-${customer.segment}`)}>
-                        {SEGMENT_LABEL[customer.segment]}
-                      </span>
-                      {portalCustomerIds.has(customer.id) && (
-                        <span className="portal-active-tag" style={{ marginTop: 0 }}>
-                          <UserCheckIcon size={11} />
-                          Portal Aktif
+                      </td>
+                      <td>
+                        <div className="contact-cell">
+                          <span>
+                            <MailIcon size={14} />
+                            {customer.email}
+                          </span>
+                          <span>
+                            <PhoneIcon size={14} />
+                            {customer.phone}
+                          </span>
+                        </div>
+                      </td>
+                      <td className="cell-muted">{customer.city}</td>
+                      <td>
+                        <span className={cn("segment-pill", `segment-${customer.segment}`)}>
+                          {SEGMENT_LABEL[customer.segment]}
                         </span>
-                      )}
-                    </div>
-
-                    <div className="customer-card-meta">
-                      <span>
-                        <MailIcon size={13} />
-                        {customer.email}
-                      </span>
-                      <span>
-                        <PhoneIcon size={13} />
-                        {customer.phone}
-                      </span>
-                      <span>
-                        <MapPinIcon size={13} />
-                        {customer.city}
-                      </span>
-                    </div>
-
-                    <div className="customer-card-foot" onClick={(e) => e.stopPropagation()}>
-                      <div>
-                        <span style={{ fontSize: "11px", color: "var(--muted)", display: "block" }}>
-                          Nilai Kontrak
-                        </span>
-                        <strong className="cell-strong">{compactIDR(customer.value)}</strong>
-                      </div>
-                      <div className="row-actions">
-                        <button
-                          type="button"
-                          className="icon-button"
-                          title="Detail 360°"
-                          onClick={() => setViewing(customer)}
-                        >
-                          <EyeIcon size={16} />
-                        </button>
-                        <button
-                          type="button"
-                          className="icon-button"
-                          title="Edit pelanggan"
-                          onClick={() => openEdit(customer)}
-                        >
-                          <EditIcon size={16} />
-                        </button>
-                        <button
-                          type="button"
-                          className="icon-button icon-button-danger"
-                          title={isAdmin ? "Hapus pelanggan" : "Hanya admin dapat menghapus"}
-                          disabled={!isAdmin}
-                          onClick={() => setDeleting(customer)}
-                        >
-                          <TrashIcon size={16} />
-                        </button>
-                      </div>
-                    </div>
-                  </article>
-                ))}
-              </div>
-            )}
+                      </td>
+                      <td>
+                        <StatusBadge status={customer.status} />
+                      </td>
+                      <td className="cell-right cell-strong">{compactIDR(customer.value)}</td>
+                      <td className="cell-muted">{formatDate(customer.updatedAt)}</td>
+                      <td>
+                        <div className="row-actions">
+                          <button
+                            type="button"
+                            className={cn(
+                              "icon-button",
+                              (priceCountByCustomer.get(customer.id) ?? 0) > 0 &&
+                                "icon-button-accent",
+                            )}
+                            title={
+                              (priceCountByCustomer.get(customer.id) ?? 0) > 0
+                                ? `${priceCountByCustomer.get(customer.id)} harga khusus`
+                                : "Atur harga khusus"
+                            }
+                            aria-label={`Atur harga khusus ${customer.name}`}
+                            onClick={() => setPricingCustomer(customer)}
+                          >
+                            <PriceTagIcon size={16} />
+                          </button>
+                          <button
+                            type="button"
+                            className="icon-button"
+                            title="Edit pelanggan"
+                            aria-label={`Edit ${customer.name}`}
+                            onClick={() => openEdit(customer)}
+                          >
+                            <EditIcon size={16} />
+                          </button>
+                          <button
+                            type="button"
+                            className="icon-button icon-button-danger"
+                            title={isAdmin ? "Hapus pelanggan" : "Hanya admin dapat menghapus"}
+                            aria-label={`Hapus ${customer.name}`}
+                            disabled={!isAdmin}
+                            onClick={() => setDeleting(customer)}
+                          >
+                            <TrashIcon size={16} />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
 
             <div className="table-footer">
               <p className="table-info">
@@ -543,10 +404,18 @@ export default function CustomersPage() {
         }}
       />
 
-      <CustomerDetailModal
-        customer={viewingCustomer}
-        onClose={() => setViewing(null)}
-        onEdit={(c) => openEdit(c)}
+      <CustomerPricesModal
+        open={Boolean(pricingCustomer)}
+        customer={pricingCustomer}
+        onClose={() => setPricingCustomer(null)}
+        onSaved={(count) => {
+          toast(
+            count > 0
+              ? `${count} harga khusus untuk "${pricingCustomer?.name}" berhasil disimpan.`
+              : `Harga khusus "${pricingCustomer?.name}" dikosongkan — kembali ke harga normal.`,
+          );
+          setPricingCustomer(null);
+        }}
       />
 
       <Modal
