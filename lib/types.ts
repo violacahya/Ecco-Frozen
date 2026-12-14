@@ -8,6 +8,27 @@ export type ActivityType = "follow_up" | "penawaran" | "pengiriman" | "catatan" 
 export type TicketStatus = "terbuka" | "diproses" | "selesai";
 export type TicketCategory = "pengiriman" | "sampel" | "tagihan" | "produk";
 
+export type DiscountType = "nominal" | "percent";
+
+export interface BankAccount {
+  bank: string;
+  account: string;
+  holder: string;
+}
+
+/** Pengaturan toko untuk kasir POS, rekening transfer, PPN, dan struk. */
+export interface StoreSettings {
+  storeName: string;
+  tagline: string;
+  address: string;
+  city: string;
+  whatsapp: string;
+  bankAccounts: BankAccount[];
+  taxEnabled: boolean;
+  taxPercent: number;
+  receiptFooter: string;
+}
+
 export interface User {
   id: string;
   name: string;

@@ -5,13 +5,140 @@ import type {
   OrderRow,
   OrderItemRow,
   OrderWithItems,
+  PosSaleItemRow,
   PosSaleRow,
   PosSaleWithItems,
   ProductWithInventory,
   ProfileRow,
   UserRole,
 } from "./database.types";
+import { SEED_CATEGORIES, SEED_PRODUCTS } from "../seed";
+import type { DiscountType, FrozenProduct } from "../types";
+import { calcPosTotals, encodeSaleNotes, parseSaleNotes } from "../pos-utils";
 import { uid } from "../utils";
+
+/**
+ * ==============================================================
+ * MODE DEMO (localStorage) — fallback saat Supabase belum aktif
+ * ==============================================================
+ */
+
+const DEMO_KEYS = {
+  categories: "ecco_demo_categories_v1",
+  products: "ecco_demo_products_v1",
+  posSales: "ecco_demo_pos_sales_v1",
+};
+
+function isDemoMode(): boolean {
+  return !isSupabaseConfigured() || !supabase;
+}
+
+function readDemo<T>(key: string, fallback: T): T {
+  if (typeof window === "undefined") return fallback;
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return fallback;
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeDemo(key: string, value: unknown): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Storage penuh atau diblokir: abaikan agar UI tetap berjalan.
+  }
+}
+
+function cloneValue<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
+}
+
+function demoCategories(): CategoryRow[] {
+  const stored = readDemo<CategoryRow[] | null>(DEMO_KEYS.categories, null);
+  if (stored && stored.length > 0) return stored;
+  const categories = cloneValue(SEED_CATEGORIES);
+  writeDemo(DEMO_KEYS.categories, categories);
+  return categories;
+}
+
+function frozenToDemoProduct(
+  product: FrozenProduct,
+  categories: CategoryRow[],
+): ProductWithInventory {
+  const now = new Date().toISOString();
+  const category =
+    categories.find((cat) => cat.slug === product.category) ?? null;
+  return {
+    id: product.id,
+    category_id: category?.id ?? null,
+    name: product.name,
+    slug: product.sku.toLowerCase(),
+    description: product.description,
+    price: product.price,
+    unit: product.unit,
+    storage_temp: product.storageTemp,
+    image_url: "",
+    is_active: true,
+    created_at: now,
+    updated_at: now,
+    inventory: {
+      id: `inv_${product.id}`,
+      product_id: product.id,
+      quantity: product.stock,
+      min_stock_alert: 5,
+      last_restocked_at: null,
+      updated_at: now,
+    },
+    category,
+    stock: product.stock,
+  };
+}
+
+function demoProducts(): ProductWithInventory[] {
+  const stored = readDemo<ProductWithInventory[] | null>(DEMO_KEYS.products, null);
+  if (stored && stored.length > 0) return stored;
+  const categories = demoCategories();
+  const products = SEED_PRODUCTS.map((product) =>
+    frozenToDemoProduct(product, categories),
+  );
+  writeDemo(DEMO_KEYS.products, products);
+  return products;
+}
+
+function hydrateSupabaseSale(row: any): PosSaleWithItems {
+  const { meta, userNotes } = parseSaleNotes(row.notes);
+  const items: PosSaleItemRow[] = Array.isArray(row.items) ? row.items : [];
+  const computedSubtotal = items.reduce(
+    (sum, item) =>
+      sum + (Number(item.subtotal) || Number(item.price) * Number(item.quantity) || 0),
+    0,
+  );
+  const subtotal =
+    typeof meta.subtotal === "number"
+      ? meta.subtotal
+      : computedSubtotal || Number(row.total_amount) || 0;
+
+  return {
+    ...row,
+    notes: userNotes,
+    items,
+    subtotal,
+    discount_type: meta.discount_type ?? null,
+    discount_value: meta.discount_value ?? null,
+    discount_amount: meta.discount_amount ?? 0,
+    tax_enabled: meta.tax_enabled ?? false,
+    tax_percent: meta.tax_percent ?? 0,
+    tax_amount: meta.tax_amount ?? 0,
+    status: meta.status ?? "paid",
+    void_reason: meta.void_reason ?? null,
+    voided_at: meta.voided_at ?? null,
+    voided_by: meta.voided_by ?? null,
+  };
+}
 
 /**
  * ==============================================================
@@ -20,8 +147,10 @@ import { uid } from "../utils";
  */
 
 export async function getCategories(): Promise<CategoryRow[]> {
-  if (!supabase) return [];
-  const { data, error } = await supabase
+  if (isDemoMode()) {
+    return [...demoCategories()].sort((a, b) => a.name.localeCompare(b.name));
+  }
+  const { data, error } = await supabase!
     .from("categories")
     .select("*")
     .order("name", { ascending: true });
@@ -59,9 +188,13 @@ export async function createCategory(input: {
 }
 
 export async function getProducts(includeInactive = false): Promise<ProductWithInventory[]> {
-  if (!supabase) return [];
+  if (isDemoMode()) {
+    return demoProducts()
+      .filter((product) => includeInactive || product.is_active)
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
 
-  let query = supabase.from("products").select(`
+  let query = supabase!.from("products").select(`
     *,
     category:categories(*),
     inventory:product_inventory(*)
@@ -75,7 +208,7 @@ export async function getProducts(includeInactive = false): Promise<ProductWithI
 
   if (error) {
     // If table product_inventory has permission issues for anon, fetch products directly
-    const { data: simpleProds, error: pError } = await supabase
+    const { data: simpleProds, error: pError } = await supabase!
       .from("products")
       .select("*, category:categories(*)")
       .order("name", { ascending: true });
@@ -101,8 +234,10 @@ export async function getProducts(includeInactive = false): Promise<ProductWithI
 }
 
 export async function getProductById(id: string): Promise<ProductWithInventory | null> {
-  if (!supabase) return null;
-  const { data, error } = await supabase
+  if (isDemoMode()) {
+    return demoProducts().find((product) => product.id === id) ?? null;
+  }
+  const { data, error } = await supabase!
     .from("products")
     .select(`
       *,
@@ -660,26 +795,197 @@ export async function adminUpdateOrderStatus(
  * ==============================================================
  * POINT OF SALE (APLIKASI KASIR)
  * Aturan:
- * 1. Harga diambil dari database
+ * 1. Harga diambil dari database (atau localStorage saat mode demo)
  * 2. Stok dikurangi saat transaksi sukses
  * 3. Tidak boleh stok negatif
  * 4. Pembayaran: tunai, transfer, qris
  * ==============================================================
  */
 
-export async function checkoutPos(input: {
+export interface CheckoutPosInput {
   cashierId: string;
   cashierName: string;
   paymentMethod: "tunai" | "transfer" | "qris";
   amountPaid: number;
   customerName?: string;
   notes?: string;
+  discountType?: DiscountType;
+  discountValue?: number;
+  taxEnabled?: boolean;
+  taxPercent?: number;
   items: Array<{
     productId: string;
     quantity: number;
   }>;
-}): Promise<{ ok: boolean; error?: string; sale?: PosSaleWithItems }> {
-  if (!supabase) return { ok: false, error: "Database belum terhubung" };
+}
+
+function buildSaleItems(
+  saleId: string,
+  items: Array<{
+    productId: string;
+    productName: string;
+    unit: string;
+    price: number;
+    quantity: number;
+    subtotal: number;
+  }>,
+  createdAt: string,
+): PosSaleItemRow[] {
+  return items.map((item, index) => ({
+    id: `sale_item_${saleId}_${index}`,
+    sale_id: saleId,
+    product_id: item.productId,
+    product_name: item.productName,
+    unit: item.unit,
+    price: item.price,
+    quantity: item.quantity,
+    subtotal: item.subtotal,
+    created_at: createdAt,
+  }));
+}
+
+async function checkoutPosDemo(
+  input: CheckoutPosInput,
+): Promise<{ ok: boolean; error?: string; sale?: PosSaleWithItems }> {
+  if (!input.items || input.items.length === 0) {
+    return { ok: false, error: "Keranjang kasir kosong." };
+  }
+
+  const products = demoProducts();
+  const totalsByProduct = new Map<string, number>();
+  input.items.forEach((item) => {
+    if (!item.productId || !Number.isFinite(item.quantity) || item.quantity <= 0) return;
+    totalsByProduct.set(
+      item.productId,
+      (totalsByProduct.get(item.productId) ?? 0) + Math.floor(item.quantity),
+    );
+  });
+
+  if (totalsByProduct.size === 0) {
+    return { ok: false, error: "Keranjang kasir kosong." };
+  }
+
+  const verifiedItems: Array<{
+    productId: string;
+    productName: string;
+    unit: string;
+    price: number;
+    quantity: number;
+    subtotal: number;
+    currentStock: number;
+  }> = [];
+
+  let subtotal = 0;
+  for (const [productId, quantity] of totalsByProduct.entries()) {
+    const product = products.find((item) => item.id === productId);
+    if (!product) {
+      return { ok: false, error: `Produk ID '${productId}' tidak ditemukan.` };
+    }
+    if (product.stock < quantity) {
+      return {
+        ok: false,
+        error: `Stok '${product.name}' tidak mencukupi (Tersedia: ${product.stock}, Diminta: ${quantity}).`,
+      };
+    }
+    const lineSubtotal = product.price * quantity;
+    subtotal += lineSubtotal;
+    verifiedItems.push({
+      productId: product.id,
+      productName: product.name,
+      unit: product.unit,
+      price: product.price,
+      quantity,
+      subtotal: lineSubtotal,
+      currentStock: product.stock,
+    });
+  }
+
+  const totals = calcPosTotals(
+    subtotal,
+    input.discountType,
+    input.discountValue,
+    input.taxEnabled,
+    input.taxPercent,
+  );
+
+  if (input.paymentMethod === "tunai" && input.amountPaid < totals.totalAmount) {
+    return {
+      ok: false,
+      error: `Uang pembayaran (Rp ${input.amountPaid.toLocaleString("id-ID")}) kurang dari total belanja (Rp ${totals.totalAmount.toLocaleString("id-ID")}).`,
+    };
+  }
+
+  const changeAmount =
+    input.paymentMethod === "tunai"
+      ? Math.max(0, input.amountPaid - totals.totalAmount)
+      : 0;
+
+  const createdAt = new Date().toISOString();
+  const stamp = createdAt.slice(0, 10).replace(/-/g, "");
+  const saleId = uid("pos");
+  const saleNumber = `POS-${stamp}-${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
+  const saleItems = buildSaleItems(saleId, verifiedItems, createdAt);
+
+  const sale: PosSaleWithItems = {
+    id: saleId,
+    sale_number: saleNumber,
+    cashier_id: input.cashierId,
+    cashier_name: input.cashierName,
+    total_amount: totals.totalAmount,
+    payment_method: input.paymentMethod,
+    amount_paid:
+      input.paymentMethod === "tunai" ? input.amountPaid : totals.totalAmount,
+    change_amount: changeAmount,
+    customer_name: input.customerName || null,
+    notes: input.notes || null,
+    created_at: createdAt,
+    items: saleItems,
+    subtotal: totals.subtotal,
+    discount_type: input.discountType ?? null,
+    discount_value: input.discountValue ?? null,
+    discount_amount: totals.discountAmount,
+    tax_enabled: Boolean(input.taxEnabled),
+    tax_percent: Number(input.taxPercent) || 0,
+    tax_amount: totals.taxAmount,
+    status: "paid",
+    void_reason: null,
+    voided_at: null,
+    voided_by: null,
+  };
+
+  // Kurangi stok di localStorage agar tetap sinkron antar transaksi.
+  verifiedItems.forEach((item) => {
+    const index = products.findIndex((product) => product.id === item.productId);
+    if (index < 0) return;
+    const product = products[index];
+    const nextStock = Math.max(0, product.stock - item.quantity);
+    products[index] = {
+      ...product,
+      stock: nextStock,
+      inventory: product.inventory
+        ? {
+            ...product.inventory,
+            quantity: nextStock,
+            updated_at: createdAt,
+          }
+        : product.inventory,
+      updated_at: createdAt,
+    };
+  });
+  writeDemo(DEMO_KEYS.products, products);
+
+  const sales = readDemo<PosSaleWithItems[]>(DEMO_KEYS.posSales, []);
+  writeDemo(DEMO_KEYS.posSales, [sale, ...sales]);
+
+  return { ok: true, sale };
+}
+
+export async function checkoutPos(
+  input: CheckoutPosInput,
+): Promise<{ ok: boolean; error?: string; sale?: PosSaleWithItems }> {
+  if (isDemoMode()) {
+    return checkoutPosDemo(input);
+  }
 
   if (!input.items || input.items.length === 0) {
     return { ok: false, error: "Keranjang kasir kosong." };
@@ -687,7 +993,7 @@ export async function checkoutPos(input: {
 
   // 1. Ambil harga dan stok aktual dari database
   const productIds = input.items.map((i) => i.productId);
-  const { data: dbProducts, error: pErr } = await supabase
+  const { data: dbProducts, error: pErr } = await supabase!
     .from("products")
     .select(`
       id, name, price, unit,
@@ -700,7 +1006,7 @@ export async function checkoutPos(input: {
   }
 
   // 2. Validasi stok dan hitung total
-  let totalAmount = 0;
+  let subtotal = 0;
   const verifiedItems: Array<{
     productId: string;
     productName: string;
@@ -728,8 +1034,8 @@ export async function checkoutPos(input: {
       };
     }
 
-    const subtotal = prod.price * requestedItem.quantity;
-    totalAmount += subtotal;
+    const lineSubtotal = prod.price * requestedItem.quantity;
+    subtotal += lineSubtotal;
 
     verifiedItems.push({
       productId: prod.id,
@@ -737,38 +1043,60 @@ export async function checkoutPos(input: {
       unit: prod.unit,
       price: prod.price,
       quantity: requestedItem.quantity,
-      subtotal,
+      subtotal: lineSubtotal,
       currentStock,
     });
   }
 
-  if (input.paymentMethod === "tunai" && input.amountPaid < totalAmount) {
+  const totals = calcPosTotals(
+    subtotal,
+    input.discountType,
+    input.discountValue,
+    input.taxEnabled,
+    input.taxPercent,
+  );
+
+  if (input.paymentMethod === "tunai" && input.amountPaid < totals.totalAmount) {
     return {
       ok: false,
-      error: `Uang pembayaran (Rp ${input.amountPaid.toLocaleString("id-ID")}) kurang dari total belanja (Rp ${totalAmount.toLocaleString("id-ID")}).`,
+      error: `Uang pembayaran (Rp ${input.amountPaid.toLocaleString("id-ID")}) kurang dari total belanja (Rp ${totals.totalAmount.toLocaleString("id-ID")}).`,
     };
   }
 
   const changeAmount =
-    input.paymentMethod === "tunai" ? Math.max(0, input.amountPaid - totalAmount) : 0;
+    input.paymentMethod === "tunai"
+      ? Math.max(0, input.amountPaid - totals.totalAmount)
+      : 0;
 
   const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, "");
   const saleNumber = `POS-${stamp}-${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
+  const saleNotes = encodeSaleNotes({
+    subtotal: totals.subtotal,
+    discount_type: input.discountType ?? null,
+    discount_value: input.discountValue ?? null,
+    discount_amount: totals.discountAmount,
+    tax_enabled: Boolean(input.taxEnabled),
+    tax_percent: Number(input.taxPercent) || 0,
+    tax_amount: totals.taxAmount,
+    status: "paid",
+    user_notes: input.notes || null,
+  });
 
-  // 3. Simpan ke pos_sales
-  const { data: sale, error: saleErr } = await supabase
+  // 3. Simpan ke pos_sales (skema lama tetap kompatibel; metadata di `notes`)
+  const { data: sale, error: saleErr } = await supabase!
     .from("pos_sales")
     .insert([
       {
         sale_number: saleNumber,
         cashier_id: input.cashierId,
         cashier_name: input.cashierName,
-        total_amount: totalAmount,
+        total_amount: totals.totalAmount,
         payment_method: input.paymentMethod,
-        amount_paid: input.paymentMethod === "tunai" ? input.amountPaid : totalAmount,
+        amount_paid:
+          input.paymentMethod === "tunai" ? input.amountPaid : totals.totalAmount,
         change_amount: changeAmount,
         customer_name: input.customerName || null,
-        notes: input.notes || null,
+        notes: saleNotes,
       },
     ])
     .select()
@@ -789,7 +1117,7 @@ export async function checkoutPos(input: {
     subtotal: item.subtotal,
   }));
 
-  const { error: itemsErr } = await supabase
+  const { error: itemsErr } = await supabase!
     .from("pos_sale_items")
     .insert(saleItemsPayload);
 
@@ -800,7 +1128,7 @@ export async function checkoutPos(input: {
   // 5. Kurangi stok produk secara langsung di product_inventory
   for (const item of verifiedItems) {
     const newQty = item.currentStock - item.quantity;
-    await supabase
+    await supabase!
       .from("product_inventory")
       .update({
         quantity: Math.max(0, newQty),
@@ -809,18 +1137,38 @@ export async function checkoutPos(input: {
       .eq("product_id", item.productId);
   }
 
-  return {
-    ok: true,
-    sale: {
-      ...sale,
-      items: saleItemsPayload as any,
-    },
+  const hydratedSale: PosSaleWithItems = {
+    ...(sale as PosSaleRow),
+    notes: input.notes || null,
+    items: buildSaleItems(sale.id, verifiedItems, sale.created_at),
+    subtotal: totals.subtotal,
+    discount_type: input.discountType ?? null,
+    discount_value: input.discountValue ?? null,
+    discount_amount: totals.discountAmount,
+    tax_enabled: Boolean(input.taxEnabled),
+    tax_percent: Number(input.taxPercent) || 0,
+    tax_amount: totals.taxAmount,
+    status: "paid",
+    void_reason: null,
+    voided_at: null,
+    voided_by: null,
   };
+
+  return { ok: true, sale: hydratedSale };
 }
 
 export async function getPosSales(limit = 50): Promise<PosSaleWithItems[]> {
-  if (!supabase) return [];
-  const { data, error } = await supabase
+  if (isDemoMode()) {
+    const sales = readDemo<PosSaleWithItems[]>(DEMO_KEYS.posSales, []);
+    return [...sales]
+      .sort(
+        (a, b) =>
+          new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
+      )
+      .slice(0, limit);
+  }
+
+  const { data, error } = await supabase!
     .from("pos_sales")
     .select(`
       *,
@@ -833,5 +1181,108 @@ export async function getPosSales(limit = 50): Promise<PosSaleWithItems[]> {
     console.error("Error fetching POS sales:", error);
     return [];
   }
-  return data || [];
+  return (data || []).map((row: any) => hydrateSupabaseSale(row));
+}
+
+/**
+ * Membatalkan (void) transaksi POS dan mengembalikan stok produk.
+ * Di Supabase, status void disimpan di metadata `notes` agar tidak perlu
+ * mengubah skema tabel yang sudah ada.
+ */
+export async function voidPosSale(
+  saleId: string,
+  reason: string,
+  voidedBy: string,
+): Promise<{ ok: boolean; error?: string }> {
+  const now = new Date().toISOString();
+
+  if (isDemoMode()) {
+    const sales = readDemo<PosSaleWithItems[]>(DEMO_KEYS.posSales, []);
+    const index = sales.findIndex((sale) => sale.id === saleId);
+    if (index < 0) return { ok: false, error: "Transaksi tidak ditemukan." };
+    const sale = sales[index];
+    if (sale.status === "void") {
+      return { ok: false, error: "Transaksi ini sudah dibatalkan (VOID)." };
+    }
+
+    const products = demoProducts();
+    sale.items.forEach((item) => {
+      const productIndex = products.findIndex((p) => p.id === item.product_id);
+      if (productIndex < 0) return;
+      const product = products[productIndex];
+      const nextStock = product.stock + item.quantity;
+      products[productIndex] = {
+        ...product,
+        stock: nextStock,
+        inventory: product.inventory
+          ? { ...product.inventory, quantity: nextStock, updated_at: now }
+          : product.inventory,
+        updated_at: now,
+      };
+    });
+    writeDemo(DEMO_KEYS.products, products);
+
+    sales[index] = {
+      ...sale,
+      status: "void",
+      void_reason: reason || null,
+      voided_at: now,
+      voided_by: voidedBy || null,
+    };
+    writeDemo(DEMO_KEYS.posSales, sales);
+    return { ok: true };
+  }
+
+  const { data: sale, error } = await supabase!
+    .from("pos_sales")
+    .select(`
+      *,
+      items:pos_sale_items(*)
+    `)
+    .eq("id", saleId)
+    .single();
+
+  if (error || !sale) {
+    return { ok: false, error: "Transaksi tidak ditemukan." };
+  }
+
+  const { meta, userNotes } = parseSaleNotes(sale.notes);
+  if (meta.status === "void") {
+    return { ok: false, error: "Transaksi ini sudah dibatalkan (VOID)." };
+  }
+
+  for (const item of (sale.items || []) as PosSaleItemRow[]) {
+    if (!item.product_id) continue;
+    const { data: inv } = await supabase!
+      .from("product_inventory")
+      .select("quantity")
+      .eq("product_id", item.product_id)
+      .single();
+    if (inv) {
+      await supabase!
+        .from("product_inventory")
+        .update({
+          quantity: Number(inv.quantity) + item.quantity,
+          updated_at: now,
+        })
+        .eq("product_id", item.product_id);
+    }
+  }
+
+  const notes = encodeSaleNotes({
+    ...meta,
+    status: "void",
+    void_reason: reason || null,
+    voided_at: now,
+    voided_by: voidedBy || null,
+    user_notes: userNotes,
+  });
+
+  const { error: updateErr } = await supabase!
+    .from("pos_sales")
+    .update({ notes })
+    .eq("id", saleId);
+
+  if (updateErr) return { ok: false, error: updateErr.message };
+  return { ok: true };
 }

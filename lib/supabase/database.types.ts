@@ -141,6 +141,19 @@ export interface PosSaleRow {
   customer_name: string | null;
   notes: string | null;
   created_at: string;
+  /* Kolom opsional untuk kompatibilitas data POS (diskon, PPN, void).
+     Di Supabase nilai ini disimpan aman di dalam kolom `notes`. */
+  subtotal?: number;
+  discount_type?: "nominal" | "percent" | null;
+  discount_value?: number | null;
+  discount_amount?: number;
+  tax_enabled?: boolean;
+  tax_percent?: number;
+  tax_amount?: number;
+  status?: "paid" | "void";
+  void_reason?: string | null;
+  voided_at?: string | null;
+  voided_by?: string | null;
 }
 
 export interface PosSaleItemRow {

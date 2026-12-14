@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import {
+  DEFAULT_SETTINGS,
   SEED_ACTIVITIES,
   SEED_CUSTOMERS,
   SEED_ORDERS,
@@ -28,6 +29,7 @@ import type {
   OrderItem,
   OrderStatus,
   Session,
+  StoreSettings,
   SupportTicket,
   TicketCategory,
   TicketStatus,
@@ -64,6 +66,7 @@ const KEYS = {
   tickets: "ecco_crm_tickets_v1",
   session: "ecco_crm_session_v1",
   cart: "ecco_cart_v1",
+  settings: "ecco_settings_v1",
 };
 
 function readJSON<T>(key: string, fallback: T): T {
@@ -117,6 +120,8 @@ interface AppContextValue {
   isStaff: boolean;
   isCustomer: boolean;
   cart: CartItem[];
+  settings: StoreSettings;
+  updateSettings: (patch: Partial<StoreSettings>) => void;
   addToCart: (item: CartItem) => void;
   updateCartQuantity: (productId: string, quantity: number) => void;
   removeFromCart: (productId: string) => void;
@@ -169,6 +174,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [tickets, setTickets] = useState<SupportTicket[]>([]);
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [cart, setCart] = useState<CartItem[]>([]);
+  const [settings, setSettings] = useState<StoreSettings>(DEFAULT_SETTINGS);
   const [dbProducts, setDbProducts] = useState<ProductWithInventory[]>([]);
   const [dbCategories, setDbCategories] = useState<CategoryRow[]>([]);
   const [dbOrders, setDbOrders] = useState<OrderWithItems[]>([]);
@@ -214,6 +220,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const persistCart = useCallback((next: CartItem[]) => {
     setCart(next);
     writeJSON(KEYS.cart, next);
+  }, []);
+
+  const updateSettings = useCallback((patch: Partial<StoreSettings>) => {
+    setSettings((prev) => {
+      const next = { ...prev, ...patch };
+      writeJSON(KEYS.settings, next);
+      return next;
+    });
   }, []);
 
   const addToCart = useCallback(
@@ -269,6 +283,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const storedActivities = readJSON<CustomerActivity[] | null>(KEYS.activities, null);
     const storedTickets = readJSON<SupportTicket[] | null>(KEYS.tickets, null);
     const session = readJSON<Session | null>(KEYS.session, null);
+    const storedSettings = readJSON<Partial<StoreSettings> | null>(KEYS.settings, null);
+    const nextSettings: StoreSettings = {
+      ...DEFAULT_SETTINGS,
+      ...(storedSettings ?? {}),
+      bankAccounts:
+        storedSettings?.bankAccounts && storedSettings.bankAccounts.length > 0
+          ? storedSettings.bankAccounts
+          : DEFAULT_SETTINGS.bankAccounts,
+    };
 
     // Pastikan akun demo pelanggan selalu tersedia meskipun browser sudah pernah menyimpan data versi lama
     let nextUsers = storedUsers ?? SEED_USERS;
@@ -290,12 +313,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (!storedOrders) writeJSON(KEYS.orders, nextOrders);
     if (!storedActivities) writeJSON(KEYS.activities, nextActivities);
     if (!storedTickets) writeJSON(KEYS.tickets, nextTickets);
+    if (!storedSettings) writeJSON(KEYS.settings, nextSettings);
 
     setUsers(nextUsers);
     setCustomers(nextCustomers);
     setOrders(nextOrders);
     setActivities(nextActivities);
     setTickets(nextTickets);
+    setSettings(nextSettings);
     if (session && nextUsers.some((u) => u.id === session.userId)) {
       setCurrentUserId(session.userId);
     }
@@ -615,6 +640,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     persistActivities(SEED_ACTIVITIES);
     persistTickets(SEED_TICKETS);
     persistCart([]);
+    setSettings(DEFAULT_SETTINGS);
+    writeJSON(KEYS.settings, DEFAULT_SETTINGS);
     window.localStorage.removeItem(KEYS.session);
     setCurrentUserId(null);
   }, [persistUsers, persistCustomers, persistOrders, persistActivities, persistTickets, persistCart]);
@@ -633,6 +660,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     isStaff: currentUser?.role === "staff",
     isCustomer: currentUser?.role === "customer",
     cart,
+    settings,
+    updateSettings,
     addToCart,
     updateCartQuantity,
     removeFromCart,

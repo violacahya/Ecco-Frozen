@@ -9,9 +9,13 @@ import { useToast } from "@/components/toast";
 import { useApp } from "@/lib/app-context";
 import { SEGMENT_LABEL, type Customer, type CustomerSegment } from "@/lib/types";
 import { compactIDR, cn, formatDate, formatIDR, relativeTime } from "@/lib/utils";
+import { getPosSales } from "@/lib/supabase/service";
+import type { PosSaleWithItems } from "@/lib/supabase/database.types";
+import { downloadCsv } from "@/lib/pos-utils";
 import {
   BuildingIcon,
   ChevronRightIcon,
+  DownloadIcon,
   PackageIcon,
   PlusIcon,
   SparkIcon,
@@ -36,6 +40,7 @@ export default function DashboardPage() {
   const [editing, setEditing] = useState<Customer | null>(null);
   const [viewing, setViewing] = useState<Customer | null>(null);
   const [todayLabel, setTodayLabel] = useState("");
+  const [posSales, setPosSales] = useState<PosSaleWithItems[]>([]);
 
   useEffect(() => {
     setTodayLabel(
@@ -47,6 +52,19 @@ export default function DashboardPage() {
       }),
     );
   }, []);
+
+  useEffect(() => {
+    if (isCustomer) return;
+    let cancelled = false;
+    getPosSales(200)
+      .then((sales) => {
+        if (!cancelled) setPosSales(sales);
+      })
+      .catch((err) => console.warn("Gagal memuat penjualan POS:", err));
+    return () => {
+      cancelled = true;
+    };
+  }, [isCustomer]);
 
   const stats = useMemo(() => {
     const total = customers.length;
@@ -92,6 +110,79 @@ export default function DashboardPage() {
       months,
     };
   }, [customers, orders]);
+
+  const posStats = useMemo(() => {
+    const now = new Date();
+    let today = 0;
+    let month = 0;
+    let todayCount = 0;
+    let monthCount = 0;
+
+    posSales.forEach((sale) => {
+      if (sale.status === "void") return;
+      const date = new Date(sale.created_at);
+      if (Number.isNaN(date.getTime())) return;
+      const sameMonth =
+        date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth();
+      if (!sameMonth) return;
+      month += Number(sale.total_amount) || 0;
+      monthCount += 1;
+      if (date.getDate() === now.getDate()) {
+        today += Number(sale.total_amount) || 0;
+        todayCount += 1;
+      }
+    });
+
+    return { today, month, todayCount, monthCount };
+  }, [posSales]);
+
+  const handleExportPosCsv = () => {
+    if (posSales.length === 0) {
+      toast("Belum ada riwayat penjualan POS untuk diekspor.", "error");
+      return;
+    }
+    const headers = [
+      "No. Transaksi",
+      "Waktu",
+      "Kasir",
+      "Pelanggan",
+      "Metode Pembayaran",
+      "Status",
+      "Subtotal",
+      "Diskon",
+      "PPN",
+      "Total",
+      "Dibayar",
+      "Kembalian",
+    ];
+    const rows = posSales.map((sale) => {
+      const subtotal =
+        typeof sale.subtotal === "number"
+          ? sale.subtotal
+          : (sale.items || []).reduce((sum, item) => sum + item.subtotal, 0) ||
+            sale.total_amount;
+      return [
+        sale.sale_number,
+        new Date(sale.created_at).toLocaleString("id-ID"),
+        sale.cashier_name,
+        sale.customer_name || "Pelanggan Umum",
+        sale.payment_method,
+        sale.status === "void" ? "VOID" : "Selesai",
+        subtotal,
+        sale.discount_amount ?? 0,
+        sale.tax_amount ?? 0,
+        sale.total_amount,
+        sale.amount_paid,
+        sale.change_amount,
+      ];
+    });
+    downloadCsv(
+      `riwayat-penjualan-pos-${new Date().toISOString().slice(0, 10)}.csv`,
+      headers,
+      rows,
+    );
+    toast(`Berhasil mengekspor ${posSales.length} transaksi POS ke CSV.`);
+  };
 
   const segments = useMemo(() => {
     const order: CustomerSegment[] = ["distributor", "retail", "horeca", "industri"];
@@ -235,6 +326,54 @@ export default function DashboardPage() {
           <p className="stat-value stat-value-sm">{compactIDR(stats.activeValue)}</p>
           <p className="stat-foot">Total nilai kerja sama berjalan</p>
         </article>
+      </section>
+
+      <section className="panel" style={{ marginBottom: "20px" }}>
+        <div className="panel-head">
+          <div>
+            <h3 className="panel-title">Omzet Kasir POS</h3>
+            <p className="panel-subtitle">
+              Ringkasan penjualan langsung dari kasir hari ini dan bulan ini.
+            </p>
+          </div>
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={handleExportPosCsv}
+          >
+            <DownloadIcon size={16} />
+            Ekspor CSV
+          </button>
+        </div>
+        <div className="stat-grid stat-grid-2" style={{ marginBottom: 0 }}>
+          <article className="stat-card">
+            <div className="stat-top">
+              <span className="stat-icon stat-icon-green">
+                <WalletIcon size={20} />
+              </span>
+              <span className="stat-chip stat-chip-muted">
+                {posStats.todayCount} transaksi
+              </span>
+            </div>
+            <p className="stat-label">Omzet POS Hari Ini</p>
+            <p className="stat-value stat-value-sm">{compactIDR(posStats.today)}</p>
+            <p className="stat-foot">{formatIDR(posStats.today)}</p>
+          </article>
+
+          <article className="stat-card">
+            <div className="stat-top">
+              <span className="stat-icon stat-icon-blue">
+                <TrendUpIcon size={20} />
+              </span>
+              <span className="stat-chip stat-chip-muted">
+                {posStats.monthCount} transaksi
+              </span>
+            </div>
+            <p className="stat-label">Omzet POS Bulan Ini</p>
+            <p className="stat-value stat-value-sm">{compactIDR(posStats.month)}</p>
+            <p className="stat-foot">{formatIDR(posStats.month)}</p>
+          </article>
+        </div>
       </section>
 
       <section className="grid-charts">
