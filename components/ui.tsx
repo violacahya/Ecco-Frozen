@@ -2,7 +2,14 @@
 
 import { useEffect, type ReactNode } from "react";
 import { avatarColor, cn, initials } from "@/lib/utils";
-import { ORDER_STATUS_LABEL, STATUS_LABEL, type CustomerStatus, type OrderStatus } from "@/lib/types";
+import {
+  ORDER_STATUS_LABEL,
+  STATUS_LABEL,
+  TICKET_STATUS_LABEL,
+  type CustomerStatus,
+  type OrderStatus,
+  type TicketStatus,
+} from "@/lib/types";
 import { CloseIcon } from "./icons";
 
 export function Modal({
@@ -99,20 +106,31 @@ export function OrderStatusBadge({ status }: { status: OrderStatus }) {
   );
 }
 
+export function TicketStatusBadge({ status }: { status: TicketStatus }) {
+  return (
+    <span className={cn("badge", `badge-ticket-${status}`)}>
+      {TICKET_STATUS_LABEL[status]}
+    </span>
+  );
+}
+
 export function EmptyState({
   icon,
   title,
   description,
+  action,
 }: {
   icon: ReactNode;
   title: string;
   description: string;
+  action?: ReactNode;
 }) {
   return (
     <div className="empty-state">
       <span className="empty-icon">{icon}</span>
       <h3>{title}</h3>
       <p>{description}</p>
+      {action && <div className="empty-action">{action}</div>}
     </div>
   );
 }

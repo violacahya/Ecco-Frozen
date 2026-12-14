@@ -6,12 +6,14 @@ import { AppShell } from "@/components/app-shell";
 import { EmptyState } from "@/components/ui";
 import { useApp } from "@/lib/app-context";
 import { cn, formatDate, formatIDR, relativeTime } from "@/lib/utils";
+import { downloadCsv } from "@/lib/pos-utils";
 import {
   AlertIcon,
   BoxIcon,
   CartIcon,
   CheckCircleIcon,
   ChevronRightIcon,
+  DownloadIcon,
   PackageIcon,
   SparkIcon,
   TrendUpIcon,
@@ -204,6 +206,62 @@ export default function DashboardPage() {
     [posOrders],
   );
 
+  const posSummary = useMemo(() => {
+    const now = new Date();
+    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    let monthRevenue = 0;
+    let monthCount = 0;
+    let todayCount = 0;
+    completedPos.forEach((order) => {
+      const t = new Date(order.createdAt).getTime();
+      if (Number.isNaN(t) || t < monthStart) return;
+      monthRevenue += order.totalAmount;
+      monthCount += 1;
+      if (t >= todayStart) todayCount += 1;
+    });
+    return { monthRevenue, monthCount, todayCount };
+  }, [completedPos]);
+
+  const handleExportPosCsv = () => {
+    if (posOrders.length === 0) {
+      return;
+    }
+    const headers = [
+      "No. Transaksi",
+      "Waktu",
+      "Kasir",
+      "Pelanggan",
+      "Metode Pembayaran",
+      "Status",
+      "Subtotal",
+      "Diskon",
+      "PPN",
+      "Total",
+      "Dibayar",
+      "Kembalian",
+    ];
+    const rows = posOrders.map((order) => [
+      order.orderNumber,
+      new Date(order.createdAt).toLocaleString("id-ID"),
+      order.cashierName ?? "Kasir",
+      order.customerName || "Pelanggan Umum",
+      order.paymentMethod ?? "tunai",
+      order.status === "dibatalkan" ? "VOID" : "Selesai",
+      order.subtotal ?? order.totalAmount,
+      order.discountAmount ?? 0,
+      order.taxAmount ?? 0,
+      order.totalAmount,
+      order.cashPaid ?? order.totalAmount,
+      order.change ?? 0,
+    ]);
+    downloadCsv(
+      `riwayat-penjualan-pos-${new Date().toISOString().slice(0, 10)}.csv`,
+      headers,
+      rows,
+    );
+  };
+
   const metrics = useMemo(() => {
     const today = dayKey(new Date());
     const todayOrders = completedPos.filter(
@@ -295,10 +353,22 @@ export default function DashboardPage() {
       title="Dashboard"
       subtitle={`Ringkasan operasional Ecco Frozen, ${todayLabel || "hari ini"}.`}
       actions={
-        <Link href="/pos" className="btn btn-primary">
-          <CartIcon size={18} />
-          Buka Kasir
-        </Link>
+        <>
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={handleExportPosCsv}
+            disabled={posOrders.length === 0}
+            title={posOrders.length === 0 ? "Belum ada transaksi POS" : "Ekspor riwayat penjualan POS ke CSV"}
+          >
+            <DownloadIcon size={18} />
+            Ekspor CSV
+          </button>
+          <Link href="/pos" className="btn btn-primary">
+            <CartIcon size={18} />
+            Buka Kasir
+          </Link>
+        </>
       }
     >
       {/* A. Greeting */}
@@ -441,6 +511,51 @@ export default function DashboardPage() {
           <p className="stat-value">{metrics.activeCustomers.length}</p>
           <p className="stat-foot">Dari {customers.length} pelanggan terdaftar</p>
         </article>
+      </section>
+
+      {/* B2. Ringkasan Omzet Kasir POS (Hari Ini & Bulan Ini) */}
+      <section className="panel" style={{ marginBottom: 18 }}>
+        <div className="panel-head">
+          <div>
+            <h3 className="panel-title">Omzet Kasir POS</h3>
+            <p className="panel-subtitle">
+              Ringkasan penjualan langsung dari kasir hari ini dan bulan ini.
+            </p>
+          </div>
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={handleExportPosCsv}
+            disabled={posOrders.length === 0}
+          >
+            <DownloadIcon size={16} />
+            Ekspor CSV
+          </button>
+        </div>
+        <div className="stat-grid stat-grid-2" style={{ marginBottom: 0 }}>
+          <article className="stat-card">
+            <div className="stat-top">
+              <span className="stat-icon stat-icon-green">
+                <WalletIcon size={20} />
+              </span>
+              <span className="stat-chip stat-chip-muted">{posSummary.todayCount} transaksi</span>
+            </div>
+            <p className="stat-label">Omzet POS Hari Ini</p>
+            <p className="stat-value stat-value-sm">{formatIDR(metrics.todayRevenue)}</p>
+            <p className="stat-foot">Nota kasir selesai hari ini</p>
+          </article>
+          <article className="stat-card">
+            <div className="stat-top">
+              <span className="stat-icon stat-icon-blue">
+                <TrendUpIcon size={20} />
+              </span>
+              <span className="stat-chip stat-chip-muted">{posSummary.monthCount} transaksi</span>
+            </div>
+            <p className="stat-label">Omzet POS Bulan Ini</p>
+            <p className="stat-value stat-value-sm">{formatIDR(posSummary.monthRevenue)}</p>
+            <p className="stat-foot">Akumulasi bulan berjalan</p>
+          </article>
+        </div>
       </section>
 
       {/* C. Grafik penjualan dan daftar operasional */}

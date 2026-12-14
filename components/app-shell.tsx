@@ -16,6 +16,7 @@ import {
   MenuIcon,
   PackageIcon,
   SnowflakeIcon,
+  TruckIcon,
   UserPlusIcon,
   UsersIcon,
   WalletIcon,
@@ -42,6 +43,19 @@ const TEAM_NAV: NavItem[] = [
 const CUSTOMER_NAV: NavItem[] = [
   { href: "/portal", label: "Beranda Mitra", icon: DashboardIcon },
   { href: "/portal/orders", label: "Pesanan Saya", icon: BoxIcon },
+  { href: "/catalog", label: "Katalog Produk", icon: PackageIcon },
+  { href: "/cart", label: "Keranjang", icon: CartIcon },
+  { href: "/my-orders", label: "Pesanan Online", icon: TruckIcon },
+  { href: "/portal-profile", label: "Profil & Bantuan", icon: UsersIcon },
+];
+
+const CUSTOMER_ALLOWED_PREFIXES = [
+  "/portal",
+  "/catalog",
+  "/cart",
+  "/checkout",
+  "/my-orders",
+  "/portal-profile",
 ];
 
 export function AppShell({
@@ -62,8 +76,12 @@ export function AppShell({
 
   const isCustomer = currentUser?.role === "customer";
   const inPortal = pathname.startsWith("/portal");
+  const isCustomerAllowed = CUSTOMER_ALLOWED_PREFIXES.some((prefix) =>
+    pathname.startsWith(prefix),
+  );
   const needsRedirect =
-    Boolean(currentUser) && (isCustomer ? !inPortal : inPortal);
+    Boolean(currentUser) &&
+    (isCustomer ? !isCustomerAllowed : inPortal);
 
   useEffect(() => {
     if (!ready) return;
@@ -71,12 +89,12 @@ export function AppShell({
       router.replace("/login");
       return;
     }
-    if (currentUser.role === "customer" && !pathname.startsWith("/portal")) {
+    if (currentUser.role === "customer" && !isCustomerAllowed) {
       router.replace("/portal");
     } else if (currentUser.role !== "customer" && pathname.startsWith("/portal")) {
       router.replace("/");
     }
-  }, [ready, currentUser, pathname, router]);
+  }, [ready, currentUser, pathname, router, isCustomerAllowed]);
 
   useEffect(() => {
     setSidebarOpen(false);

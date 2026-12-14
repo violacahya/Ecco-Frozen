@@ -36,7 +36,7 @@ const PAGE_SIZE = 8;
 type SortKey = "recent" | "name" | "value";
 
 export default function CustomersPage() {
-  const { customers, customerPrices, deleteCustomer, isAdmin } = useApp();
+  const { customers, users, customerPrices, deleteCustomer, isAdmin } = useApp();
   const { toast } = useToast();
 
   const [search, setSearch] = useState("");
@@ -48,6 +48,14 @@ export default function CustomersPage() {
   const [editing, setEditing] = useState<Customer | null>(null);
   const [pricingCustomer, setPricingCustomer] = useState<Customer | null>(null);
   const [deleting, setDeleting] = useState<Customer | null>(null);
+
+  const portalCustomerIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const u of users) {
+      if (u.role === "customer" && u.customerId) ids.add(u.customerId);
+    }
+    return ids;
+  }, [users]);
 
   const priceCountByCustomer = useMemo(() => {
     const map = new Map<string, number>();
@@ -257,7 +265,18 @@ export default function CustomersPage() {
                         <div className="person-cell">
                           <Avatar name={customer.name} id={customer.id} size="md" />
                           <div>
-                            <span className="person-name">{customer.name}</span>
+                            <span className="person-name">
+                              {customer.name}
+                              {portalCustomerIds.has(customer.id) && (
+                                <span
+                                  className="segment-pill"
+                                  style={{ marginLeft: 6, fontSize: 10 }}
+                                  title="Terhubung dengan akun portal pelanggan"
+                                >
+                                  Portal
+                                </span>
+                              )}
+                            </span>
                             <span className="person-sub">{customer.company}</span>
                           </div>
                         </div>

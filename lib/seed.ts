@@ -1,4 +1,15 @@
-import type { Customer, ExpenseRecord, FrozenProduct, Order, Supplier, User } from "./types";
+import type {
+  Customer,
+  CustomerActivity,
+  ExpenseRecord,
+  FrozenProduct,
+  Order,
+  StoreSettings,
+  Supplier,
+  SupportTicket,
+  User,
+} from "./types";
+import type { CategoryRow } from "./supabase/database.types";
 
 const now = new Date();
 
@@ -593,3 +604,58 @@ export const SEED_SUPPLIERS: Supplier[] = [
     createdAt: daysAgo(95),
   },
 ];
+
+export const SEED_CATEGORIES: CategoryRow[] = [
+  {
+    id: "cat_seafood",
+    name: "Seafood Beku",
+    slug: "seafood",
+    description: "Aneka ikan, udang, cumi, dan seafood beku segar.",
+    icon: "PackageIcon",
+    created_at: daysAgo(200),
+  },
+  {
+    id: "cat_daging",
+    name: "Ayam & Daging",
+    slug: "daging",
+    description: "Ayam potong, daging sapi, dan olahan daging beku.",
+    icon: "PackageIcon",
+    created_at: daysAgo(200),
+  },
+  {
+    id: "cat_olahan",
+    name: "Makanan Olahan",
+    slug: "olahan",
+    description: "Nugget, sosis, bakso, dan makanan olahan beku.",
+    icon: "PackageIcon",
+    created_at: daysAgo(200),
+  },
+  {
+    id: "cat_sayur",
+    name: "Sayur & Kentang",
+    slug: "sayur",
+    description: "Sayur beku, kentang goreng, dan camilan gorengan.",
+    icon: "PackageIcon",
+    created_at: daysAgo(200),
+  },
+];
+
+export const DEFAULT_SETTINGS: StoreSettings = {
+  storeName: "Ecco Frozen Food",
+  tagline: "Pusat Frozen Food & Cold Chain",
+  address: "Kota Semarang - Jawa Tengah",
+  city: "Semarang",
+  whatsapp: "0812-3456-7890",
+  bankAccounts: [
+    { bank: "BCA", account: "012-345-6789", holder: "Ecco Frozen" },
+    { bank: "Mandiri", account: "136-00-1234567-8", holder: "Ecco Frozen" },
+  ],
+  taxEnabled: false,
+  taxPercent: 11,
+  receiptFooter:
+    "* SIMPAN DALAM FREEZER (-18°C) *\nTerima kasih atas kunjungan Anda!\nBarang yang dibeli tidak dapat ditukar",
+};
+
+export const SEED_ACTIVITIES: CustomerActivity[] = [];
+
+export const SEED_TICKETS: SupportTicket[] = [];

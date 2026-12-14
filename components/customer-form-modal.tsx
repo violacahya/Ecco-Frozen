@@ -19,6 +19,7 @@ const EMPTY = {
   email: "",
   phone: "",
   city: "",
+  address: "",
   segment: "retail" as CustomerSegment,
   status: "prospek" as CustomerStatus,
   value: 0,
@@ -53,6 +54,7 @@ export function CustomerFormModal({
         email: initial.email,
         phone: initial.phone,
         city: initial.city,
+        address: initial.address ?? "",
         segment: initial.segment,
         status: initial.status,
         value: initial.value,
@@ -97,6 +99,7 @@ export function CustomerFormModal({
       email: form.email.trim(),
       phone: form.phone.trim(),
       city: form.city.trim(),
+      address: form.address.trim(),
       notes: form.notes.trim(),
     };
     if (initial) {
@@ -243,6 +246,17 @@ export function CustomerFormModal({
               </option>
             ))}
           </select>
+        </div>
+
+        <div className="field field-full">
+          <label htmlFor="cf-address">Alamat Pengiriman (Cold-Storage)</label>
+          <input
+            id="cf-address"
+            type="text"
+            placeholder="Contoh: Jl. Pergudangan Cold Storage Blok C-14, Jakarta Utara"
+            value={form.address}
+            onChange={(e) => setField("address", e.target.value)}
+          />
         </div>
 
         <div className="field field-full">

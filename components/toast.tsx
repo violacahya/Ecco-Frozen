@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
-type ToastType = "success" | "error" | "info";
+type ToastType = "success" | "error" | "info" | "warning";
 
 interface ToastItem {
   id: number;
@@ -36,7 +36,13 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         {items.map((item) => (
           <div key={item.id} className={cn("toast", `toast-${item.type}`)}>
             <span className="toast-icon" aria-hidden="true">
-              {item.type === "success" ? "✓" : item.type === "error" ? "!" : "i"}
+              {item.type === "success"
+                ? "✓"
+                : item.type === "error"
+                ? "✕"
+                : item.type === "warning"
+                ? "⚠"
+                : "ℹ"}
             </span>
             <span>{item.message}</span>
           </div>
