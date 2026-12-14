@@ -5,10 +5,15 @@ import type {
   OrderRow,
   OrderItemRow,
   OrderWithItems,
+  PosCheckoutInput,
   PosSaleRow,
   PosSaleWithItems,
+  PosShiftCashMovementRow,
+  PosShiftRow,
   ProductWithInventory,
   ProfileRow,
+  StockMovementRow,
+  StockMovementType,
   UserRole,
 } from "./database.types";
 import { uid } from "../utils";
@@ -130,10 +135,15 @@ export async function createProduct(input: {
   categoryId?: string | null;
   name: string;
   slug: string;
+  sku?: string;
+  barcode?: string;
   description?: string;
   price: number;
+  costPrice?: number | null;
   unit: string;
   storageTemp?: string;
+  expiryDate?: string | null;
+  batchNumber?: string | null;
   imageUrl: string;
   initialStock: number;
 }): Promise<{ ok: boolean; error?: string; product?: any }> {
@@ -147,10 +157,15 @@ export async function createProduct(input: {
         category_id: input.categoryId || null,
         name: input.name,
         slug: input.slug,
+        sku: input.sku || input.slug,
+        barcode: input.barcode || null,
         description: input.description || "",
         price: input.price,
+        cost_price: input.costPrice ?? null,
         unit: input.unit,
         storage_temp: input.storageTemp || "-18°C",
+        expiry_date: input.expiryDate || null,
+        batch_number: input.batchNumber || null,
         image_url: input.imageUrl,
         is_active: true,
       },
@@ -174,6 +189,21 @@ export async function createProduct(input: {
 
   if (invError) {
     console.warn("Inventory insert warning:", invError.message);
+  } else if (input.initialStock > 0) {
+    await insertStockMovements([
+      {
+        product_id: product.id,
+        product_name: product.name,
+        type: "initial",
+        quantity_change: input.initialStock,
+        stock_before: 0,
+        stock_after: input.initialStock,
+        reference_id: product.id,
+        reference_number: "STOK-AWAL",
+        notes: "Stok awal saat produk dibuat",
+        created_by: null,
+      },
+    ]);
   }
 
   return { ok: true, product };
@@ -182,15 +212,32 @@ export async function createProduct(input: {
 export async function updateProductStock(
   productId: string,
   newQuantity: number,
+  options?: {
+    movementType?: StockMovementType;
+    notes?: string;
+    createdBy?: string | null;
+  },
 ): Promise<{ ok: boolean; error?: string }> {
   if (!supabase) return { ok: false, error: "Database belum terhubung" };
+
+  const [{ data: inv }, { data: prod }] = await Promise.all([
+    supabase
+      .from("product_inventory")
+      .select("quantity")
+      .eq("product_id", productId)
+      .maybeSingle(),
+    supabase.from("products").select("name").eq("id", productId).maybeSingle(),
+  ]);
+
+  const previousQty = inv?.quantity ?? 0;
+  const nextQty = Math.max(0, newQuantity);
 
   const { error } = await supabase
     .from("product_inventory")
     .upsert(
       {
         product_id: productId,
-        quantity: Math.max(0, newQuantity),
+        quantity: nextQty,
         last_restocked_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
       },
@@ -198,6 +245,25 @@ export async function updateProductStock(
     );
 
   if (error) return { ok: false, error: error.message };
+
+  const delta = nextQty - previousQty;
+  if (delta !== 0) {
+    await insertStockMovements([
+      {
+        product_id: productId,
+        product_name: prod?.name || "Produk",
+        type: options?.movementType || (delta > 0 ? "restock" : "adjustment"),
+        quantity_change: delta,
+        stock_before: previousQty,
+        stock_after: nextQty,
+        reference_id: null,
+        reference_number: options?.movementType === "restock" ? "RESTOCK-MANUAL" : "OPNAME",
+        notes: options?.notes || (delta > 0 ? "Restok manual" : "Penyesuaian stok (opname)"),
+        created_by: options?.createdBy ?? null,
+      },
+    ]);
+  }
+
   return { ok: true };
 }
 
@@ -206,9 +272,14 @@ export async function updateProduct(
   input: {
     name?: string;
     categoryId?: string | null;
+    sku?: string;
+    barcode?: string;
     price?: number;
+    costPrice?: number | null;
     unit?: string;
     storageTemp?: string;
+    expiryDate?: string | null;
+    batchNumber?: string | null;
     imageUrl?: string;
     description?: string;
     isActive?: boolean;
@@ -219,9 +290,14 @@ export async function updateProduct(
   const payload: any = { updated_at: new Date().toISOString() };
   if (input.name !== undefined) payload.name = input.name;
   if (input.categoryId !== undefined) payload.category_id = input.categoryId;
+  if (input.sku !== undefined) payload.sku = input.sku || null;
+  if (input.barcode !== undefined) payload.barcode = input.barcode || null;
   if (input.price !== undefined) payload.price = input.price;
+  if (input.costPrice !== undefined) payload.cost_price = input.costPrice;
   if (input.unit !== undefined) payload.unit = input.unit;
   if (input.storageTemp !== undefined) payload.storage_temp = input.storageTemp;
+  if (input.expiryDate !== undefined) payload.expiry_date = input.expiryDate || null;
+  if (input.batchNumber !== undefined) payload.batch_number = input.batchNumber || null;
   if (input.imageUrl !== undefined) payload.image_url = input.imageUrl;
   if (input.description !== undefined) payload.description = input.description;
   if (input.isActive !== undefined) payload.is_active = input.isActive;
@@ -241,6 +317,65 @@ export async function deleteProduct(
     .eq("id", productId);
   if (error) return { ok: false, error: error.message };
   return { ok: true };
+}
+
+/**
+ * ==============================================================
+ * KARTU STOK (STOCK MOVEMENT LOG)
+ * ==============================================================
+ */
+
+export async function insertStockMovements(
+  rows: Array<{
+    product_id: string;
+    product_name: string;
+    type: StockMovementType;
+    quantity_change: number;
+    stock_before: number;
+    stock_after: number;
+    reference_id?: string | null;
+    reference_number?: string | null;
+    notes?: string | null;
+    created_by?: string | null;
+  }>,
+): Promise<void> {
+  if (!supabase || rows.length === 0) return;
+  const { error } = await supabase.from("stock_movements").insert(
+    rows.map((row) => ({
+      product_id: row.product_id,
+      product_name: row.product_name,
+      type: row.type,
+      quantity_change: row.quantity_change,
+      stock_before: row.stock_before,
+      stock_after: row.stock_after,
+      reference_id: row.reference_id ?? null,
+      reference_number: row.reference_number ?? null,
+      notes: row.notes ?? null,
+      created_by: row.created_by ?? null,
+    })),
+  );
+  if (error) console.warn("Stock movement insert warning:", error.message);
+}
+
+export async function getStockMovements(options?: {
+  productId?: string;
+  limit?: number;
+}): Promise<StockMovementRow[]> {
+  if (!supabase) return [];
+  let query = supabase
+    .from("stock_movements")
+    .select("*")
+    .order("created_at", { ascending: false })
+    .limit(options?.limit ?? 100);
+  if (options?.productId) {
+    query = query.eq("product_id", options.productId);
+  }
+  const { data, error } = await query;
+  if (error) {
+    console.warn("Error fetching stock movements:", error.message);
+    return [];
+  }
+  return data || [];
 }
 
 /**
@@ -573,9 +708,21 @@ export async function adminConfirmOrderPayment(
   }
 
   // 3. Kurangi stok untuk semua item
+  const stockOutRows: Array<{
+    product_id: string;
+    product_name: string;
+    type: StockMovementType;
+    quantity_change: number;
+    stock_before: number;
+    stock_after: number;
+    reference_id: string | null;
+    reference_number: string | null;
+    notes: string;
+    created_by: string | null;
+  }> = [];
   for (const check of itemStockChecks) {
-    if (check.productId) {
-      const newQty = check.available - check.requested;
+    if (check.productId && check.available !== undefined && check.requested !== undefined) {
+      const newQty = Math.max(0, check.available - check.requested);
       await supabase
         .from("product_inventory")
         .update({
@@ -583,8 +730,21 @@ export async function adminConfirmOrderPayment(
           updated_at: new Date().toISOString(),
         })
         .eq("product_id", check.productId);
+      stockOutRows.push({
+        product_id: check.productId,
+        product_name: check.productName || "Produk",
+        type: "online_order",
+        quantity_change: -check.requested,
+        stock_before: check.available,
+        stock_after: newQty,
+        reference_id: order.id,
+        reference_number: order.order_number || null,
+        notes: `Pesanan online ${order.order_number || orderId}`,
+        created_by: "online-order",
+      });
     }
   }
+  await insertStockMovements(stockOutRows);
 
   // 4. Ubah status pesanan menjadi 'diproses' dan payment_status 'paid'
   const { error: updateErr } = await supabase
@@ -615,12 +775,24 @@ export async function adminUpdateOrderStatus(
   if (newStatus === "dibatalkan") {
     const { data: order } = await supabase
       .from("orders")
-      .select("status, items:order_items(*)")
+      .select("status, order_number, items:order_items(*)")
       .eq("id", orderId)
       .single();
 
     if (order && (order.status === "diproses" || order.status === "dikirim")) {
       // Kembalikan stok
+      const restoreRows: Array<{
+        product_id: string;
+        product_name: string;
+        type: StockMovementType;
+        quantity_change: number;
+        stock_before: number;
+        stock_after: number;
+        reference_id: string | null;
+        reference_number: string | null;
+        notes: string;
+        created_by: string | null;
+      }> = [];
       for (const item of order.items || []) {
         if (item.product_id) {
           const { data: inv } = await supabase
@@ -630,16 +802,30 @@ export async function adminUpdateOrderStatus(
             .single();
 
           if (inv) {
+            const nextQty = inv.quantity + item.quantity;
             await supabase
               .from("product_inventory")
               .update({
-                quantity: inv.quantity + item.quantity,
+                quantity: nextQty,
                 updated_at: new Date().toISOString(),
               })
               .eq("product_id", item.product_id);
+            restoreRows.push({
+              product_id: item.product_id,
+              product_name: item.product_name,
+              type: "online_cancel",
+              quantity_change: item.quantity,
+              stock_before: inv.quantity,
+              stock_after: nextQty,
+              reference_id: orderId,
+              reference_number: order.order_number || null,
+              notes: `Pembatalan pesanan online ${order.order_number || orderId}`,
+              created_by: "online-order",
+            });
           }
         }
       }
+      await insertStockMovements(restoreRows);
     }
   }
 
@@ -667,158 +853,80 @@ export async function adminUpdateOrderStatus(
  * ==============================================================
  */
 
-export async function checkoutPos(input: {
-  cashierId: string;
-  cashierName: string;
-  paymentMethod: "tunai" | "transfer" | "qris";
-  amountPaid: number;
-  customerName?: string;
-  notes?: string;
-  items: Array<{
-    productId: string;
-    quantity: number;
-  }>;
-}): Promise<{ ok: boolean; error?: string; sale?: PosSaleWithItems }> {
+export async function checkoutPos(
+  input: PosCheckoutInput,
+): Promise<{ ok: boolean; error?: string; sale?: PosSaleWithItems }> {
   if (!supabase) return { ok: false, error: "Database belum terhubung" };
 
   if (!input.items || input.items.length === 0) {
     return { ok: false, error: "Keranjang kasir kosong." };
   }
 
-  // 1. Ambil harga dan stok aktual dari database
-  const productIds = input.items.map((i) => i.productId);
-  const { data: dbProducts, error: pErr } = await supabase
-    .from("products")
-    .select(`
-      id, name, price, unit,
-      inventory:product_inventory(quantity)
-    `)
-    .in("id", productIds);
+  const { data, error } = await supabase.rpc("checkout_pos", {
+    p_cashier_id: input.cashierId,
+    p_cashier_name: input.cashierName,
+    p_payment_method: input.paymentMethod,
+    p_amount_paid: input.amountPaid,
+    p_customer_name: input.customerName?.trim() || null,
+    p_customer_phone: input.customerPhone?.trim() || null,
+    p_notes: input.notes?.trim() || null,
+    p_shift_id: input.shiftId || null,
+    p_discount_type: input.discountType || "nominal",
+    p_discount_value: input.discountValue || 0,
+    p_tax_enabled: input.taxEnabled ?? false,
+    p_tax_percent: input.taxPercent ?? 0,
+    p_items: input.items.map((item) => ({
+      product_id: item.productId,
+      quantity: item.quantity,
+      discount_type: item.discountType || "nominal",
+      discount_value: item.discountValue || 0,
+    })),
+  });
 
-  if (pErr || !dbProducts) {
-    return { ok: false, error: "Gagal memverifikasi data produk di database." };
+  if (error) {
+    return { ok: false, error: error.message };
   }
 
-  // 2. Validasi stok dan hitung total
-  let totalAmount = 0;
-  const verifiedItems: Array<{
-    productId: string;
-    productName: string;
-    unit: string;
-    price: number;
-    quantity: number;
-    subtotal: number;
-    currentStock: number;
-  }> = [];
+  const result = data as
+    | { ok?: boolean; error?: string; sale?: PosSaleWithItems }
+    | null;
 
-  for (const requestedItem of input.items) {
-    const prod = dbProducts.find((p) => p.id === requestedItem.productId);
-    if (!prod) {
-      return { ok: false, error: `Produk ID '${requestedItem.productId}' tidak ditemukan.` };
-    }
-
-    const currentStock = Array.isArray(prod.inventory)
-      ? prod.inventory[0]?.quantity ?? 0
-      : (prod.inventory as any)?.quantity ?? 0;
-
-    if (currentStock < requestedItem.quantity) {
-      return {
-        ok: false,
-        error: `Stok '${prod.name}' tidak mencukupi (Tersedia: ${currentStock}, Diminta: ${requestedItem.quantity}).`,
-      };
-    }
-
-    const subtotal = prod.price * requestedItem.quantity;
-    totalAmount += subtotal;
-
-    verifiedItems.push({
-      productId: prod.id,
-      productName: prod.name,
-      unit: prod.unit,
-      price: prod.price,
-      quantity: requestedItem.quantity,
-      subtotal,
-      currentStock,
-    });
-  }
-
-  if (input.paymentMethod === "tunai" && input.amountPaid < totalAmount) {
+  if (!result || result.ok === false) {
     return {
       ok: false,
-      error: `Uang pembayaran (Rp ${input.amountPaid.toLocaleString("id-ID")}) kurang dari total belanja (Rp ${totalAmount.toLocaleString("id-ID")}).`,
+      error: result?.error || "Gagal memproses transaksi kasir.",
     };
   }
-
-  const changeAmount =
-    input.paymentMethod === "tunai" ? Math.max(0, input.amountPaid - totalAmount) : 0;
-
-  const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, "");
-  const saleNumber = `POS-${stamp}-${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
-
-  // 3. Simpan ke pos_sales
-  const { data: sale, error: saleErr } = await supabase
-    .from("pos_sales")
-    .insert([
-      {
-        sale_number: saleNumber,
-        cashier_id: input.cashierId,
-        cashier_name: input.cashierName,
-        total_amount: totalAmount,
-        payment_method: input.paymentMethod,
-        amount_paid: input.paymentMethod === "tunai" ? input.amountPaid : totalAmount,
-        change_amount: changeAmount,
-        customer_name: input.customerName || null,
-        notes: input.notes || null,
-      },
-    ])
-    .select()
-    .single();
-
-  if (saleErr || !sale) {
-    return { ok: false, error: saleErr?.message || "Gagal mencatat transaksi kasir." };
+  if (!result.sale) {
+    return { ok: false, error: "Respons transaksi kasir tidak valid." };
   }
 
-  // 4. Simpan ke pos_sale_items
-  const saleItemsPayload = verifiedItems.map((item) => ({
-    sale_id: sale.id,
-    product_id: item.productId,
-    product_name: item.productName,
-    unit: item.unit,
-    price: item.price,
-    quantity: item.quantity,
-    subtotal: item.subtotal,
-  }));
-
-  const { error: itemsErr } = await supabase
-    .from("pos_sale_items")
-    .insert(saleItemsPayload);
-
-  if (itemsErr) {
-    console.error("POS items error:", itemsErr);
-  }
-
-  // 5. Kurangi stok produk secara langsung di product_inventory
-  for (const item of verifiedItems) {
-    const newQty = item.currentStock - item.quantity;
-    await supabase
-      .from("product_inventory")
-      .update({
-        quantity: Math.max(0, newQty),
-        updated_at: new Date().toISOString(),
-      })
-      .eq("product_id", item.productId);
-  }
-
-  return {
-    ok: true,
-    sale: {
-      ...sale,
-      items: saleItemsPayload as any,
-    },
-  };
+  return { ok: true, sale: result.sale };
 }
 
-export async function getPosSales(limit = 50): Promise<PosSaleWithItems[]> {
+export async function voidPosSale(
+  saleId: string,
+  reason: string,
+  voidedBy: string,
+): Promise<{ ok: boolean; error?: string }> {
+  if (!supabase) return { ok: false, error: "Database belum terhubung" };
+
+  const { data, error } = await supabase.rpc("void_pos_sale", {
+    p_sale_id: saleId,
+    p_reason: reason || "Dibatalkan oleh kasir",
+    p_voided_by: voidedBy,
+  });
+
+  if (error) return { ok: false, error: error.message };
+
+  const result = data as { ok?: boolean; error?: string } | null;
+  if (!result || result.ok === false) {
+    return { ok: false, error: result?.error || "Gagal membatalkan transaksi." };
+  }
+  return { ok: true };
+}
+
+export async function getPosSales(limit = 100): Promise<PosSaleWithItems[]> {
   if (!supabase) return [];
   const { data, error } = await supabase
     .from("pos_sales")
@@ -833,5 +941,190 @@ export async function getPosSales(limit = 50): Promise<PosSaleWithItems[]> {
     console.error("Error fetching POS sales:", error);
     return [];
   }
-  return data || [];
+  return (data || []) as PosSaleWithItems[];
+}
+
+/**
+ * ==============================================================
+ * SHIFT KASIR & PETTY CASH
+ * ==============================================================
+ */
+
+export async function getOpenPosShift(
+  cashierId: string,
+): Promise<PosShiftRow | null> {
+  if (!supabase) return null;
+  const { data, error } = await supabase
+    .from("pos_shifts")
+    .select("*")
+    .eq("cashier_id", cashierId)
+    .eq("status", "open")
+    .order("opened_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (error) {
+    console.warn("Error fetching open shift:", error.message);
+    return null;
+  }
+  return (data as PosShiftRow | null) ?? null;
+}
+
+export async function openPosShift(input: {
+  cashierId: string;
+  cashierName: string;
+  openingCash: number;
+}): Promise<{ ok: boolean; error?: string; shift?: PosShiftRow }> {
+  if (!supabase) return { ok: false, error: "Database belum terhubung" };
+
+  const existing = await getOpenPosShift(input.cashierId);
+  if (existing) {
+    return { ok: false, error: "Masih ada shift terbuka untuk kasir ini." };
+  }
+
+  const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+  const shiftNumber = `SHIFT-${stamp}-${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
+
+  const { data, error } = await supabase
+    .from("pos_shifts")
+    .insert([
+      {
+        shift_number: shiftNumber,
+        cashier_id: input.cashierId,
+        cashier_name: input.cashierName,
+        opening_cash: Math.max(0, input.openingCash),
+        status: "open",
+      },
+    ])
+    .select()
+    .single();
+
+  if (error || !data) {
+    return { ok: false, error: error?.message || "Gagal membuka shift kasir." };
+  }
+  return { ok: true, shift: data as PosShiftRow };
+}
+
+export async function getShiftCashMovements(
+  shiftId: string,
+): Promise<PosShiftCashMovementRow[]> {
+  if (!supabase) return [];
+  const { data, error } = await supabase
+    .from("pos_shift_cash_movements")
+    .select("*")
+    .eq("shift_id", shiftId)
+    .order("created_at", { ascending: true });
+  if (error) {
+    console.warn("Error fetching shift cash movements:", error.message);
+    return [];
+  }
+  return (data || []) as PosShiftCashMovementRow[];
+}
+
+export async function addShiftCashMovement(input: {
+  shiftId: string;
+  cashierId: string;
+  type: "in" | "out";
+  amount: number;
+  notes?: string;
+}): Promise<{ ok: boolean; error?: string; movement?: PosShiftCashMovementRow }> {
+  if (!supabase) return { ok: false, error: "Database belum terhubung" };
+  const { data, error } = await supabase
+    .from("pos_shift_cash_movements")
+    .insert([
+      {
+        shift_id: input.shiftId,
+        cashier_id: input.cashierId,
+        type: input.type,
+        amount: Math.max(0, input.amount),
+        notes: input.notes?.trim() || null,
+      },
+    ])
+    .select()
+    .single();
+
+  if (error || !data) {
+    return { ok: false, error: error?.message || "Gagal mencatat kas kecil." };
+  }
+  return { ok: true, movement: data as PosShiftCashMovementRow };
+}
+
+export async function closePosShift(input: {
+  shiftId: string;
+  closingCash: number;
+  notes?: string;
+}): Promise<{ ok: boolean; error?: string; shift?: PosShiftRow }> {
+  if (!supabase) return { ok: false, error: "Database belum terhubung" };
+
+  const { data: shiftData, error: shiftErr } = await supabase
+    .from("pos_shifts")
+    .select("*")
+    .eq("id", input.shiftId)
+    .single();
+
+  if (shiftErr || !shiftData) {
+    return { ok: false, error: "Shift kasir tidak ditemukan." };
+  }
+  const shift = shiftData as PosShiftRow;
+  if (shift.status !== "open") {
+    return { ok: false, error: "Shift kasir sudah ditutup." };
+  }
+
+  const [{ data: salesData }, movements] = await Promise.all([
+    supabase
+      .from("pos_sales")
+      .select("total_amount, payment_method, status")
+      .eq("shift_id", input.shiftId),
+    getShiftCashMovements(input.shiftId),
+  ]);
+
+  let cashSales = 0;
+  let transferSales = 0;
+  let qrisSales = 0;
+  for (const sale of (salesData || []) as Array<{
+    total_amount: number;
+    payment_method: string;
+    status: string;
+  }>) {
+    if (sale.status === "void") continue;
+    if (sale.payment_method === "tunai") cashSales += Number(sale.total_amount || 0);
+    else if (sale.payment_method === "transfer") transferSales += Number(sale.total_amount || 0);
+    else if (sale.payment_method === "qris") qrisSales += Number(sale.total_amount || 0);
+  }
+
+  const pettyCashIn = movements
+    .filter((m) => m.type === "in")
+    .reduce((sum, m) => sum + Number(m.amount || 0), 0);
+  const pettyCashOut = movements
+    .filter((m) => m.type === "out")
+    .reduce((sum, m) => sum + Number(m.amount || 0), 0);
+
+  const expectedCash =
+    Number(shift.opening_cash || 0) + cashSales + pettyCashIn - pettyCashOut;
+  const closingCash = Math.max(0, input.closingCash);
+  const difference = closingCash - expectedCash;
+
+  const { data: updated, error: updateErr } = await supabase
+    .from("pos_shifts")
+    .update({
+      closing_cash: closingCash,
+      expected_cash: expectedCash,
+      difference,
+      cash_sales: cashSales,
+      transfer_sales: transferSales,
+      qris_sales: qrisSales,
+      petty_cash_in: pettyCashIn,
+      petty_cash_out: pettyCashOut,
+      status: "closed",
+      notes: input.notes?.trim() || null,
+      closed_at: new Date().toISOString(),
+    })
+    .eq("id", input.shiftId)
+    .select()
+    .single();
+
+  if (updateErr || !updated) {
+    return { ok: false, error: updateErr?.message || "Gagal menutup shift kasir." };
+  }
+  return { ok: true, shift: updated as PosShiftRow };
 }

@@ -1,24 +1,32 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import Image from "next/image";
 import { AppShell } from "@/components/app-shell";
 import { useToast } from "@/components/toast";
 import { useApp } from "@/lib/app-context";
 import { formatIDR } from "@/lib/utils";
+import { isSupabaseConfigured } from "@/lib/supabase/client";
+import { frozenToProductWithInventory } from "@/lib/demo";
+import { getExpiryInfo } from "@/lib/pos-utils";
 import {
   createCategory,
   createProduct,
   deleteProduct,
   getCategories,
   getProducts,
+  getStockMovements,
   updateProduct,
   updateProductStock,
 } from "@/lib/supabase/service";
-import type { CategoryRow, ProductWithInventory } from "@/lib/supabase/database.types";
+import type {
+  CategoryRow,
+  ProductWithInventory,
+  StockMovementRow,
+} from "@/lib/supabase/database.types";
 import {
   AlertIcon,
   CheckIcon,
+  ClockIcon,
   EditIcon,
   FilterIcon,
   PackageIcon,
@@ -32,8 +40,22 @@ import {
 import { EmptyState, Modal, Spinner } from "@/components/ui";
 
 export default function AdminProductsPage() {
-  const { isAdmin, isStaff, refreshDbProducts } = useApp();
+  const {
+    isAdmin,
+    isStaff,
+    refreshDbProducts,
+    currentUser,
+    settings,
+    products: demoProducts,
+    demoCategories,
+    stockMovements: demoStockMovements,
+    createDemoCategory,
+    createDemoProduct,
+    updateDemoProduct,
+    updateDemoProductStock,
+  } = useApp();
   const { toast } = useToast();
+  const configured = isSupabaseConfigured();
 
   const [products, setProducts] = useState<ProductWithInventory[]>([]);
   const [categories, setCategories] = useState<CategoryRow[]>([]);
@@ -55,6 +77,11 @@ export default function AdminProductsPage() {
   const [newProductImage, setNewProductImage] = useState("");
   const [newProductStock, setNewProductStock] = useState<number>(20);
   const [newProductDesc, setNewProductDesc] = useState("");
+  const [newProductSku, setNewProductSku] = useState("");
+  const [newProductBarcode, setNewProductBarcode] = useState("");
+  const [newProductCost, setNewProductCost] = useState<number>(0);
+  const [newProductExpiry, setNewProductExpiry] = useState("");
+  const [newProductBatch, setNewProductBatch] = useState("");
   const [savingProduct, setSavingProduct] = useState(false);
 
   // Modal: Edit Produk
@@ -66,6 +93,11 @@ export default function AdminProductsPage() {
   const [editTemp, setEditTemp] = useState("-18°C");
   const [editImage, setEditImage] = useState("");
   const [editDesc, setEditDesc] = useState("");
+  const [editSku, setEditSku] = useState("");
+  const [editBarcode, setEditBarcode] = useState("");
+  const [editCost, setEditCost] = useState<number>(0);
+  const [editExpiry, setEditExpiry] = useState("");
+  const [editBatch, setEditBatch] = useState("");
   const [savingEdit, setSavingEdit] = useState(false);
 
   // Modal: Sesuaikan Stok
@@ -81,7 +113,23 @@ export default function AdminProductsPage() {
   const [catDesc, setCatDesc] = useState("");
   const [savingCat, setSavingCat] = useState(false);
 
+  // Modal: Kartu Stok
+  const [showStockCardModal, setShowStockCardModal] = useState(false);
+  const [stockCardProduct, setStockCardProduct] = useState<ProductWithInventory | null>(null);
+  const [stockMovements, setStockMovements] = useState<StockMovementRow[]>([]);
+  const [loadingMovements, setLoadingMovements] = useState(false);
+
   const loadData = async () => {
+    if (!configured) {
+      setProducts(
+        demoProducts.map((product) =>
+          frozenToProductWithInventory(product, demoCategories),
+        ),
+      );
+      setCategories(demoCategories);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       const [prods, cats] = await Promise.all([
@@ -100,7 +148,31 @@ export default function AdminProductsPage() {
 
   useEffect(() => {
     loadData();
-  }, []);
+  }, [configured, demoProducts, demoCategories]);
+
+  const openStockCard = async (product: ProductWithInventory | null) => {
+    setStockCardProduct(product);
+    setShowStockCardModal(true);
+    setLoadingMovements(true);
+    try {
+      if (!configured) {
+        const rows = demoStockMovements
+          .filter((movement) => !product || movement.product_id === product.id)
+          .slice(0, 150);
+        setStockMovements(rows);
+      } else {
+        const rows = await getStockMovements(
+          product ? { productId: product.id, limit: 150 } : { limit: 150 },
+        );
+        setStockMovements(rows);
+      }
+    } catch (err) {
+      console.error(err);
+      toast("Gagal memuat kartu stok", "error");
+    } finally {
+      setLoadingMovements(false);
+    }
+  };
 
   // Auto slug helper
   const slugify = (text: string) => {
@@ -136,19 +208,46 @@ export default function AdminProductsPage() {
 
     setSavingProduct(true);
     try {
-      const res = await createProduct({
-        name: newProductName.trim(),
-        slug: newProductSlug || slugify(newProductName),
-        categoryId: newProductCategory || null,
-        price: Number(newProductPrice),
-        unit: newProductUnit.trim() || "pack",
-        storageTemp: newProductTemp.trim() || "-18°C",
-        imageUrl:
-          newProductImage.trim() ||
-          "https://images.unsplash.com/photo-1607623814075-e51df1bdc82f?auto=format&fit=crop&w=600&q=80",
-        initialStock: Math.max(0, Number(newProductStock)),
-        description: newProductDesc.trim(),
-      });
+      const slug = newProductSlug || slugify(newProductName);
+      let res: { ok: boolean; error?: string };
+      if (!configured) {
+        createDemoProduct({
+          name: newProductName.trim(),
+          slug,
+          sku: newProductSku.trim() || slug,
+          barcode: newProductBarcode.trim() || undefined,
+          categoryId: newProductCategory || null,
+          price: Number(newProductPrice),
+          costPrice: newProductCost > 0 ? Number(newProductCost) : null,
+          unit: newProductUnit.trim() || "pack",
+          storageTemp: newProductTemp.trim() || "-18°C",
+          expiryDate: newProductExpiry || null,
+          batchNumber: newProductBatch.trim() || null,
+          imageUrl: newProductImage.trim(),
+          initialStock: Math.max(0, Number(newProductStock)),
+          description: newProductDesc.trim(),
+        });
+        res = { ok: true };
+      } else {
+        res = await createProduct({
+          name: newProductName.trim(),
+          slug,
+          sku: newProductSku.trim() || slug,
+          barcode: newProductBarcode.trim() || undefined,
+          categoryId: newProductCategory || null,
+          price: Number(newProductPrice),
+          costPrice: newProductCost > 0 ? Number(newProductCost) : null,
+          unit: newProductUnit.trim() || "pack",
+          storageTemp: newProductTemp.trim() || "-18°C",
+          expiryDate: newProductExpiry || null,
+          batchNumber: newProductBatch.trim() || null,
+          imageUrl:
+            newProductImage.trim() ||
+            "https://images.unsplash.com/photo-1607623814075-e51df1bdc82f?auto=format&fit=crop&w=600&q=80",
+          initialStock: Math.max(0, Number(newProductStock)),
+          description: newProductDesc.trim(),
+        });
+      }
 
       if (!res.ok) {
         toast(res.error || "Gagal menambah produk", "error");
@@ -165,6 +264,11 @@ export default function AdminProductsPage() {
         setNewProductImage("");
         setNewProductStock(20);
         setNewProductDesc("");
+        setNewProductSku("");
+        setNewProductBarcode("");
+        setNewProductCost(0);
+        setNewProductExpiry("");
+        setNewProductBatch("");
         // Reload
         await loadData();
         await refreshDbProducts();
@@ -186,6 +290,11 @@ export default function AdminProductsPage() {
     setEditTemp(p.storage_temp || "-18°C");
     setEditImage(p.image_url || "");
     setEditDesc(p.description || "");
+    setEditSku(p.sku || p.slug || "");
+    setEditBarcode(p.barcode || "");
+    setEditCost(p.cost_price ?? 0);
+    setEditExpiry(p.expiry_date ? p.expiry_date.slice(0, 10) : "");
+    setEditBatch(p.batch_number || "");
   };
 
   const handleUpdateProduct = async (e: React.FormEvent) => {
@@ -194,15 +303,38 @@ export default function AdminProductsPage() {
 
     setSavingEdit(true);
     try {
-      const res = await updateProduct(editingProduct.id, {
-        name: editName.trim(),
-        categoryId: editCategory || null,
-        price: Number(editPrice),
-        unit: editUnit.trim() || "pack",
-        storageTemp: editTemp.trim() || "-18°C",
-        imageUrl: editImage.trim(),
-        description: editDesc.trim(),
-      });
+      let res: { ok: boolean; error?: string };
+      if (!configured) {
+        updateDemoProduct(editingProduct.id, {
+          name: editName.trim(),
+          categoryId: editCategory || undefined,
+          sku: editSku.trim() || editingProduct.slug,
+          barcode: editBarcode.trim() || undefined,
+          price: Number(editPrice),
+          costPrice: editCost > 0 ? Number(editCost) : undefined,
+          unit: editUnit.trim() || "pack",
+          storageTemp: editTemp.trim() || "-18°C",
+          expiryDate: editExpiry || undefined,
+          batchNumber: editBatch.trim() || undefined,
+          description: editDesc.trim(),
+        });
+        res = { ok: true };
+      } else {
+        res = await updateProduct(editingProduct.id, {
+          name: editName.trim(),
+          categoryId: editCategory || null,
+          sku: editSku.trim(),
+          barcode: editBarcode.trim(),
+          price: Number(editPrice),
+          costPrice: editCost > 0 ? Number(editCost) : null,
+          unit: editUnit.trim() || "pack",
+          storageTemp: editTemp.trim() || "-18°C",
+          expiryDate: editExpiry || null,
+          batchNumber: editBatch.trim() || null,
+          imageUrl: editImage.trim(),
+          description: editDesc.trim(),
+        });
+      }
 
       if (!res.ok) {
         toast(res.error || "Gagal memperbarui produk", "error");
@@ -241,7 +373,23 @@ export default function AdminProductsPage() {
 
     setSavingStock(true);
     try {
-      const res = await updateProductStock(stockModalProduct.id, newQty);
+      let res: { ok: boolean; error?: string };
+      if (!configured) {
+        updateDemoProductStock(
+          stockModalProduct.id,
+          newQty,
+          stockMode === "add" ? "restock" : "adjustment",
+          stockMode === "add" ? "Restok manual" : "Penyesuaian stok (opname)",
+          currentUser?.name ?? null,
+        );
+        res = { ok: true };
+      } else {
+        res = await updateProductStock(stockModalProduct.id, newQty, {
+          movementType: stockMode === "add" ? "restock" : "adjustment",
+          notes: stockMode === "add" ? "Restok manual" : "Penyesuaian stok (opname)",
+          createdBy: currentUser?.name ?? null,
+        });
+      }
       if (!res.ok) {
         toast(res.error || "Gagal memperbarui stok", "error");
       } else {
@@ -270,7 +418,13 @@ export default function AdminProductsPage() {
     if (!confirm(confirmMsg)) return;
 
     try {
-      const res = await updateProduct(p.id, { isActive: nextState });
+      let res: { ok: boolean; error?: string };
+      if (!configured) {
+        updateDemoProduct(p.id, { isActive: nextState });
+        res = { ok: true };
+      } else {
+        res = await updateProduct(p.id, { isActive: nextState });
+      }
       if (res.ok) {
         toast(`Status produk berhasil diubah menjadi ${nextState ? "Aktif" : "Nonaktif"}.`, "success");
         await loadData();
@@ -293,22 +447,36 @@ export default function AdminProductsPage() {
 
     setSavingCat(true);
     try {
-      const res = await createCategory({
-        name: catName.trim(),
-        slug: catSlug || slugify(catName),
-        description: catDesc.trim(),
-      });
-
-      if (res.error) {
-        toast(res.error, "error");
-      } else {
+      if (!configured) {
+        createDemoCategory({
+          name: catName.trim(),
+          slug: catSlug || slugify(catName),
+          description: catDesc.trim(),
+        });
         toast(`Kategori '${catName}' berhasil ditambahkan.`, "success");
         setShowCategoryModal(false);
         setCatName("");
         setCatSlug("");
         setCatDesc("");
-        const updatedCats = await getCategories();
-        setCategories(updatedCats);
+        setCategories([...demoCategories, { id: "new", name: catName.trim(), slug: catSlug || slugify(catName), description: catDesc.trim() || null, icon: "PackageIcon", created_at: new Date().toISOString() }]);
+      } else {
+        const res = await createCategory({
+          name: catName.trim(),
+          slug: catSlug || slugify(catName),
+          description: catDesc.trim(),
+        });
+
+        if (res.error) {
+          toast(res.error, "error");
+        } else {
+          toast(`Kategori '${catName}' berhasil ditambahkan.`, "success");
+          setShowCategoryModal(false);
+          setCatName("");
+          setCatSlug("");
+          setCatDesc("");
+          const updatedCats = await getCategories();
+          setCategories(updatedCats);
+        }
       }
     } catch (err: any) {
       toast(err.message || "Terjadi kesalahan", "error");
@@ -326,7 +494,11 @@ export default function AdminProductsPage() {
         const matchName = p.name.toLowerCase().includes(q);
         const matchDesc = p.description?.toLowerCase().includes(q);
         const matchCat = p.category?.name.toLowerCase().includes(q);
-        if (!matchName && !matchDesc && !matchCat) return false;
+        const matchSku = (p.sku || p.slug || "").toLowerCase().includes(q);
+        const matchBarcode = (p.barcode || "").toLowerCase().includes(q);
+        if (!matchName && !matchDesc && !matchCat && !matchSku && !matchBarcode) {
+          return false;
+        }
       }
       // Category
       if (selectedCategory !== "semua") {
@@ -369,6 +541,14 @@ export default function AdminProductsPage() {
       subtitle="Kelola katalog produk frozen food, rantai pendingin (-18°C), dan inventaris stok online/POS."
       actions={
         <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+          <button
+            type="button"
+            className="button button-outline"
+            onClick={() => openStockCard(null)}
+          >
+            <ClockIcon size={16} />
+            <span>Kartu Stok</span>
+          </button>
           <button
             type="button"
             className="button button-outline"
@@ -596,8 +776,48 @@ export default function AdminProductsPage() {
                             {p.category?.name || "Tanpa Kategori"}
                           </span>
                           <span>•</span>
-                          <span>SKU: {p.slug}</span>
+                          <span>SKU: {p.sku || p.slug}</span>
+                          {p.barcode && <span>• Barcode: {p.barcode}</span>}
                         </div>
+                        {(p.batch_number || p.expiry_date) && (
+                          <div
+                            style={{
+                              fontSize: "0.74rem",
+                              color: "var(--text-muted)",
+                              display: "flex",
+                              gap: "0.4rem",
+                              alignItems: "center",
+                              marginTop: "0.25rem",
+                              flexWrap: "wrap",
+                            }}
+                          >
+                            {p.batch_number && <span>Batch: {p.batch_number}</span>}
+                            {p.expiry_date && (
+                              <span>ED: {p.expiry_date}</span>
+                            )}
+                            {p.expiry_date && (() => {
+                              const expiry = getExpiryInfo(
+                                p.expiry_date,
+                                settings.expiryWarningDays,
+                              );
+                              if (expiry.status === "expired") {
+                                return (
+                                  <span className="badge badge-danger">
+                                    Kedaluwarsa · {expiry.label}
+                                  </span>
+                                );
+                              }
+                              if (expiry.status === "warning") {
+                                return (
+                                  <span className="badge badge-warning">
+                                    Hampir ED · {expiry.label}
+                                  </span>
+                                );
+                              }
+                              return null;
+                            })()}
+                          </div>
+                        )}
                       </td>
 
                       {/* Storage Temp */}
@@ -628,6 +848,15 @@ export default function AdminProductsPage() {
                         <div style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>
                           per {p.unit}
                         </div>
+                        {p.cost_price != null && p.cost_price > 0 && (
+                          <div style={{ fontSize: "0.72rem", color: "var(--text-muted)", marginTop: "0.2rem" }}>
+                            Modal {formatIDR(p.cost_price)} · Margin{" "}
+                            {p.price > 0
+                              ? Math.round(((p.price - p.cost_price) / p.price) * 100)
+                              : 0}
+                            %
+                          </div>
+                        )}
                       </td>
 
                       {/* Stock Quantity & Badge */}
@@ -700,6 +929,15 @@ export default function AdminProductsPage() {
                             type="button"
                             className="button button-outline"
                             style={{ padding: "0.35rem 0.65rem", fontSize: "0.8rem" }}
+                            onClick={() => openStockCard(p)}
+                            title="Lihat kartu stok produk"
+                          >
+                            <ClockIcon size={14} />
+                          </button>
+                          <button
+                            type="button"
+                            className="button button-outline"
+                            style={{ padding: "0.35rem 0.65rem", fontSize: "0.8rem" }}
                             onClick={() => openEditModal(p)}
                             title="Edit data produk"
                           >
@@ -748,6 +986,62 @@ export default function AdminProductsPage() {
                 placeholder="daging-sapi-slice-500g"
                 value={newProductSlug}
                 onChange={(e) => setNewProductSlug(e.target.value)}
+              />
+            </div>
+
+            <div className="form-group">
+              <label className="form-label">SKU Internal</label>
+              <input
+                type="text"
+                className="input"
+                placeholder="DAG-SPI-005"
+                value={newProductSku}
+                onChange={(e) => setNewProductSku(e.target.value)}
+              />
+            </div>
+
+            <div className="form-group">
+              <label className="form-label">Barcode (Scan Kasir)</label>
+              <input
+                type="text"
+                className="input"
+                placeholder="8991002100059"
+                value={newProductBarcode}
+                onChange={(e) => setNewProductBarcode(e.target.value)}
+              />
+            </div>
+
+            <div className="form-group">
+              <label className="form-label">Harga Beli / Modal (Rp)</label>
+              <input
+                type="number"
+                className="input"
+                min={0}
+                step={500}
+                placeholder="0"
+                value={newProductCost || ""}
+                onChange={(e) => setNewProductCost(Math.max(0, Number(e.target.value) || 0))}
+              />
+            </div>
+
+            <div className="form-group">
+              <label className="form-label">Tanggal Kedaluwarsa (ED)</label>
+              <input
+                type="date"
+                className="input"
+                value={newProductExpiry}
+                onChange={(e) => setNewProductExpiry(e.target.value)}
+              />
+            </div>
+
+            <div className="form-group">
+              <label className="form-label">Nomor Batch</label>
+              <input
+                type="text"
+                className="input"
+                placeholder="SPI-2601"
+                value={newProductBatch}
+                onChange={(e) => setNewProductBatch(e.target.value)}
               />
             </div>
 
@@ -900,6 +1194,59 @@ export default function AdminProductsPage() {
                 required
                 value={editName}
                 onChange={(e) => setEditName(e.target.value)}
+              />
+            </div>
+
+            <div className="form-group">
+              <label className="form-label">SKU Internal</label>
+              <input
+                type="text"
+                className="input"
+                value={editSku}
+                onChange={(e) => setEditSku(e.target.value)}
+              />
+            </div>
+
+            <div className="form-group">
+              <label className="form-label">Barcode (Scan Kasir)</label>
+              <input
+                type="text"
+                className="input"
+                value={editBarcode}
+                onChange={(e) => setEditBarcode(e.target.value)}
+              />
+            </div>
+
+            <div className="form-group">
+              <label className="form-label">Harga Beli / Modal (Rp)</label>
+              <input
+                type="number"
+                className="input"
+                min={0}
+                step={500}
+                value={editCost || ""}
+                placeholder="0"
+                onChange={(e) => setEditCost(Math.max(0, Number(e.target.value) || 0))}
+              />
+            </div>
+
+            <div className="form-group">
+              <label className="form-label">Tanggal Kedaluwarsa (ED)</label>
+              <input
+                type="date"
+                className="input"
+                value={editExpiry}
+                onChange={(e) => setEditExpiry(e.target.value)}
+              />
+            </div>
+
+            <div className="form-group">
+              <label className="form-label">Nomor Batch</label>
+              <input
+                type="text"
+                className="input"
+                value={editBatch}
+                onChange={(e) => setEditBatch(e.target.value)}
               />
             </div>
 
@@ -1122,6 +1469,87 @@ export default function AdminProductsPage() {
               </button>
             </div>
           </form>
+        )}
+      </Modal>
+
+      {/* MODAL: KARTU STOK */}
+      <Modal
+        open={showStockCardModal}
+        onClose={() => setShowStockCardModal(false)}
+        title="Kartu Stok (Stock Movement Log)"
+        description={
+          stockCardProduct
+            ? `Riwayat perubahan stok: ${stockCardProduct.name}`
+            : "Riwayat seluruh perubahan stok produk (restok, penjualan POS, void, pesanan online)."
+        }
+        size="lg"
+      >
+        {loadingMovements ? (
+          <div style={{ padding: "2rem", textAlign: "center" }}>
+            <Spinner />
+          </div>
+        ) : stockMovements.length === 0 ? (
+          <EmptyState
+            icon={<ClockIcon size={32} />}
+            title="Belum Ada Pergerakan Stok"
+            description="Setiap restok manual, penjualan POS, void transaksi, dan pesanan online akan tercatat di kartu stok ini."
+          />
+        ) : (
+          <div style={{ overflowX: "auto", maxHeight: "420px", overflowY: "auto" }}>
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Waktu</th>
+                  <th>Produk</th>
+                  <th>Jenis</th>
+                  <th>Perubahan</th>
+                  <th>Stok</th>
+                  <th>Referensi</th>
+                  <th>Catatan</th>
+                </tr>
+              </thead>
+              <tbody>
+                {stockMovements.map((movement) => (
+                  <tr key={movement.id}>
+                    <td style={{ fontSize: "0.78rem", color: "var(--text-muted)" }}>
+                      {new Date(movement.created_at).toLocaleString("id-ID")}
+                    </td>
+                    <td style={{ fontWeight: 600 }}>{movement.product_name}</td>
+                    <td>
+                      <span
+                        className={`badge ${
+                          movement.type === "pos_sale" || movement.type === "online_order"
+                            ? "badge-warning"
+                            : movement.type === "pos_void" || movement.type === "online_cancel"
+                            ? "badge-info"
+                            : "badge-success"
+                        }`}
+                      >
+                        {movement.type}
+                      </span>
+                    </td>
+                    <td
+                      style={{
+                        fontWeight: 700,
+                        color:
+                          movement.quantity_change >= 0 ? "#15803d" : "var(--danger)",
+                      }}
+                    >
+                      {movement.quantity_change >= 0 ? "+" : ""}
+                      {movement.quantity_change}
+                    </td>
+                    <td style={{ fontSize: "0.8rem" }}>
+                      {movement.stock_before} → {movement.stock_after}
+                    </td>
+                    <td style={{ fontSize: "0.78rem" }}>{movement.reference_number || "-"}</td>
+                    <td style={{ fontSize: "0.78rem", color: "var(--text-muted)" }}>
+                      {movement.notes || "-"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </Modal>
 

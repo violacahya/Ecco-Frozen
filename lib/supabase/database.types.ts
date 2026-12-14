@@ -39,10 +39,15 @@ export interface ProductRow {
   category_id: string | null;
   name: string;
   slug: string;
+  sku: string | null;
+  barcode: string | null;
   description: string | null;
   price: number;
+  cost_price: number | null;
   unit: string;
   storage_temp: string;
+  expiry_date: string | null;
+  batch_number: string | null;
   image_url: string;
   is_active: boolean;
   created_at: string;
@@ -129,16 +134,37 @@ export interface OrderWithItems extends OrderRow {
   items: OrderItemRow[];
 }
 
+export type PosSaleStatus = "selesai" | "void";
+export type DiscountType = "nominal" | "percent";
+export type PosShiftStatus = "open" | "closed";
+export type StockMovementType =
+  | "initial"
+  | "restock"
+  | "adjustment"
+  | "pos_sale"
+  | "pos_void"
+  | "online_order"
+  | "online_cancel";
+
 export interface PosSaleRow {
   id: string;
   sale_number: string;
   cashier_id: string;
   cashier_name: string;
+  subtotal: number;
+  discount_amount: number;
+  tax_amount: number;
   total_amount: number;
   payment_method: PosPaymentMethod;
   amount_paid: number;
   change_amount: number;
   customer_name: string | null;
+  customer_phone: string | null;
+  shift_id: string | null;
+  status: PosSaleStatus;
+  void_reason: string | null;
+  voided_at: string | null;
+  voided_by: string | null;
   notes: string | null;
   created_at: string;
 }
@@ -152,6 +178,75 @@ export interface PosSaleItemRow {
   price: number;
   quantity: number;
   subtotal: number;
+  discount_amount: number;
+  created_at: string;
+}
+
+export interface PosCheckoutItemInput {
+  productId: string;
+  quantity: number;
+  discountType?: DiscountType;
+  discountValue?: number;
+}
+
+export interface PosCheckoutInput {
+  cashierId: string;
+  cashierName: string;
+  paymentMethod: PosPaymentMethod;
+  amountPaid: number;
+  customerName?: string;
+  customerPhone?: string;
+  notes?: string;
+  shiftId?: string | null;
+  discountType?: DiscountType;
+  discountValue?: number;
+  taxEnabled?: boolean;
+  taxPercent?: number;
+  items: PosCheckoutItemInput[];
+}
+
+export interface PosShiftRow {
+  id: string;
+  shift_number: string;
+  cashier_id: string;
+  cashier_name: string;
+  opening_cash: number;
+  closing_cash: number | null;
+  expected_cash: number | null;
+  difference: number | null;
+  cash_sales: number;
+  transfer_sales: number;
+  qris_sales: number;
+  petty_cash_in: number;
+  petty_cash_out: number;
+  status: PosShiftStatus;
+  notes: string | null;
+  opened_at: string;
+  closed_at: string | null;
+}
+
+export interface PosShiftCashMovementRow {
+  id: string;
+  shift_id: string;
+  cashier_id: string;
+  type: "in" | "out";
+  amount: number;
+  notes: string | null;
+  created_at: string;
+}
+
+export interface StockMovementRow {
+  id: string;
+  product_id: string;
+  product_name: string;
+  type: StockMovementType;
+  quantity_change: number;
+  stock_before: number;
+  stock_after: number;
+  reference_id: string | null;
+  reference_number: string | null;
+  notes: string | null;
+  created_by: string | null;
   created_at: string;
 }
 

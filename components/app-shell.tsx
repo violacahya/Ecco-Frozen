@@ -7,6 +7,7 @@ import { useApp } from "@/lib/app-context";
 import { ROLE_LABEL } from "@/lib/types";
 import { avatarColor, cn, initials } from "@/lib/utils";
 import {
+  BarChartIcon,
   CartIcon,
   CloseIcon,
   DashboardIcon,
@@ -15,6 +16,7 @@ import {
   MessageIcon,
   PackageIcon,
   PrinterIcon,
+  SettingsIcon,
   SnowflakeIcon,
   TruckIcon,
   UserCheckIcon,
@@ -113,11 +115,13 @@ export function AppShell({
       },
       { href: "/admin/products", label: "Produk & Stok", icon: PackageIcon },
       { href: "/pos", label: "Aplikasi Kasir", icon: WalletIcon },
+      { href: "/dashboard", label: "Omzet & Laporan", icon: BarChartIcon },
       { href: "/customers", label: "Pelanggan B2B", icon: UsersIcon },
       { href: "/catalog", label: "Lihat Katalog", icon: CartIcon },
     ];
     if (isAdmin) {
       base.push({ href: "/users", label: "Manajemen Akun", icon: UserPlusIcon });
+      base.push({ href: "/settings", label: "Pengaturan Toko", icon: SettingsIcon });
     }
     return base;
   }, [isCustomer, isAdmin, isStaff, currentUser, cart, dbOrders]);

@@ -39,15 +39,22 @@ export interface Customer {
 export interface FrozenProduct {
   id: string;
   sku: string;
+  barcode?: string;
   name: string;
   category: ProductCategory;
+  categoryId?: string;
   unit: string;
   price: number;
+  costPrice?: number;
   minOrder: number;
   storageTemp: string;
   stock: number;
+  minStockAlert?: number;
   badge?: string;
   description: string;
+  expiryDate?: string;
+  batchNumber?: string;
+  isActive?: boolean;
 }
 
 export interface OrderItem {
@@ -71,6 +78,9 @@ export interface CustomerOrder {
   deliveryAddress: string;
   notes: string;
   coldChainTemp: string;
+  /** Kompatibilitas portal pesanan lama */
+  product?: string;
+  quantity: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -161,3 +171,46 @@ export const TICKET_CATEGORY_LABEL: Record<TicketCategory, string> = {
   tagihan: "Faktur & Termin",
   produk: "Kualitas & Produk",
 };
+
+
+export type DiscountType = "nominal" | "percent";
+
+export interface StoreSettings {
+  companyName: string;
+  address: string;
+  city: string;
+  whatsapp: string;
+  bankName: string;
+  bankAccount: string;
+  bankHolder: string;
+  receiptFooter: string;
+  taxEnabled: boolean;
+  taxPercent: number;
+  qrisImageUrl: string;
+  minStockAlert: number;
+  expiryWarningDays: number;
+}
+
+export const DEFAULT_SETTINGS: StoreSettings = {
+  companyName: "Ecco Frozen Food",
+  address: "Pusat Frozen Food & Cold Chain",
+  city: "Kota Semarang - Jawa Tengah",
+  whatsapp: "0812-3456-7890",
+  bankName: "BCA",
+  bankAccount: "012-345-6789",
+  bankHolder: "Ecco Frozen",
+  receiptFooter:
+    "* SIMPAN DALAM FREEZER (-18°C) *\nTerima kasih atas kunjungan Anda!\nBarang yang dibeli tidak dapat ditukar",
+  taxEnabled: false,
+  taxPercent: 11,
+  qrisImageUrl: "",
+  minStockAlert: 5,
+  expiryWarningDays: 30,
+};
+
+export const PRODUCT_OPTIONS = [
+  "Frozen Seafood",
+  "Ayam & Daging Beku",
+  "Makanan Olahan Beku",
+  "Sayur & Kentang Beku",
+];
