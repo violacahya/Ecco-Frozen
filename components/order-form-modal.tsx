@@ -129,7 +129,7 @@ export function OrderFormModal({
     <Modal
       open={open}
       title="Ajukan Pesanan Baru"
-      description="Pesanan akan diteruskan ke tim penjualan Ecco Frozen dan langsung mengurangi stok tersedia."
+      description="Pesanan akan diteruskan ke tim penjualan Ecco Frozen Food dan langsung mengurangi stok tersedia."
       onClose={onClose}
       footer={
         <>

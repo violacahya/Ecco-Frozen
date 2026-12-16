@@ -100,7 +100,7 @@ export default function SuppliersPage() {
           </div>
           <p className="stat-label">Total Pemasok Terdaftar</p>
           <p className="stat-value">{stats.total}</p>
-          <p className="stat-foot">Mitra pemasok makanan beku Ecco Frozen</p>
+          <p className="stat-foot">Mitra pemasok makanan beku Ecco Frozen Food</p>
         </article>
 
         <article className="stat-card">
@@ -155,7 +155,7 @@ export default function SuppliersPage() {
           <EmptyState
             icon={<BuildingIcon size={26} />}
             title="Pemasok tidak ditemukan"
-            description="Coba kata kunci lain, atau daftarkan pemasok baru untuk melengkapi rantai pasok Ecco Frozen."
+            description="Coba kata kunci lain, atau daftarkan pemasok baru untuk melengkapi rantai pasok Ecco Frozen Food."
           />
         ) : (
           <div className="supplier-grid-wrap">

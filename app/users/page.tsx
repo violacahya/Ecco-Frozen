@@ -180,7 +180,7 @@ export default function UsersPage() {
         <div className="panel-head">
           <div>
             <h3 className="panel-title">Daftar Pengguna</h3>
-            <p className="panel-subtitle">Akun yang memiliki akses ke Ecco Frozen</p>
+            <p className="panel-subtitle">Akun yang memiliki akses ke Ecco Frozen Food</p>
           </div>
           <span className="panel-badge">{users.length} akun</span>
         </div>

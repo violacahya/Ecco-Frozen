@@ -7,6 +7,7 @@ import { AppShell } from "@/components/app-shell";
 import { useToast } from "@/components/toast";
 import { useApp } from "@/lib/app-context";
 import { formatIDR } from "@/lib/utils";
+import { BUSINESS } from "@/lib/business";
 import { createOnlineOrder } from "@/lib/supabase/service";
 import {
   CartIcon,
@@ -100,7 +101,7 @@ export default function CheckoutPage() {
   return (
     <AppShell
       title="Checkout Pengiriman"
-      subtitle="Pengiriman resmi area Kota Semarang menggunakan GoSend Instant Cold-Pack."
+      subtitle={`Pengiriman online ${BUSINESS.shippingArea} melalui ${BUSINESS.shippingMethod}.`}
       actions={
         <Link href="/cart" className="btn btn-ghost">
           <ChevronLeftIcon size={16} />
@@ -142,7 +143,7 @@ export default function CheckoutPage() {
                   <input
                     id="chk-phone"
                     type="tel"
-                    placeholder="0812-xxxx-xxxx (Driver GoSend akan menghubungi nomor ini)"
+                    placeholder="0812-xxxx-xxxx (Driver GoSend Instant akan menghubungi nomor ini)"
                     value={recipientPhone}
                     onChange={(e) => setRecipientPhone(e.target.value)}
                     required
@@ -159,7 +160,7 @@ export default function CheckoutPage() {
                     style={{ background: "#f8fafc", color: "#0369a1", fontWeight: 600 }}
                   />
                   <small style={{ color: "#0284c7", marginTop: "4px", display: "block" }}>
-                    ✓ Layanan cold-chain online saat ini khusus melayani alamat di Kota Semarang.
+                    ✓ Layanan pengiriman online saat ini khusus melayani alamat di Kota Semarang.
                   </small>
                 </div>
 
@@ -211,10 +212,11 @@ export default function CheckoutPage() {
                   </span>
                   <div style={{ flex: 1 }}>
                     <strong style={{ color: "#0f172a", fontSize: "14px" }}>
-                      GoSend Instant Cold-Pack (-18°C)
+                      {BUSINESS.shippingMethod} ({BUSINESS.shippingArea})
                     </strong>
                     <p style={{ margin: "2px 0 0", fontSize: "12px", color: "#64748b" }}>
-                      Tarif ongkir dihitung langsung oleh Admin berdasarkan jarak riil ke alamat Anda.
+                      Produk dikemas dengan insulated cold-pack (-18°C). Tarif ongkir dihitung
+                      langsung oleh Admin berdasarkan jarak riil ke alamat Anda.
                     </p>
                   </div>
                   <span
@@ -247,11 +249,12 @@ export default function CheckoutPage() {
                   </span>
                   <div style={{ flex: 1 }}>
                     <strong style={{ color: "#0f172a", fontSize: "14px" }}>
-                      Transfer Bank Manual (BCA / Mandiri)
+                      Transfer Bank Manual ({BUSINESS.bank.name})
                     </strong>
                     <p style={{ margin: "2px 0 0", fontSize: "12px", color: "#64748b" }}>
-                      Nomor rekening dan nominal final (termasuk ongkir) akan muncul setelah admin
-                      menetapkan ongkir.
+                      Rekening resmi {BUSINESS.bank.name} {BUSINESS.bank.account} a.n.{" "}
+                      {BUSINESS.bank.holder}. Nomor rekening dan nominal final (termasuk ongkir)
+                      akan muncul setelah admin menetapkan ongkir.
                     </p>
                   </div>
                 </div>
@@ -379,12 +382,15 @@ export default function CheckoutPage() {
             >
               <div style={{ display: "flex", alignItems: "center", gap: "6px", fontWeight: 700, color: "#0f172a", marginBottom: "8px" }}>
                 <ClockIcon size={16} />
-                Alur Transaksi Ecco Frozen
+                Alur Transaksi {BUSINESS.brandName}
               </div>
               <ol style={{ margin: 0, paddingLeft: "16px", lineHeight: 1.6 }}>
                 <li>Pesanan dibuat dengan status <strong>Menunggu Ongkir</strong>.</li>
-                <li>Admin mengecek alamat Anda dan menetapkan tarif GoSend.</li>
-                <li>Status berubah ke <strong>Menunggu Pembayaran</strong>, Anda transfer dan unggah bukti.</li>
+                <li>Admin mengecek alamat Anda dan menetapkan tarif {BUSINESS.shippingMethod}.</li>
+                <li>
+                  Status berubah ke <strong>Menunggu Pembayaran</strong>, Anda transfer ke{" "}
+                  {BUSINESS.bank.name} a.n. {BUSINESS.bank.holder} dan unggah bukti.
+                </li>
                 <li>Admin verifikasi pembayaran ➔ status <strong>Diproses</strong> ➔ stok dikurangi ➔ dikirim ke alamat Anda.</li>
               </ol>
             </div>

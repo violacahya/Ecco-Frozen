@@ -10,6 +10,7 @@ import type {
   User,
 } from "./types";
 import type { CategoryRow } from "./supabase/database.types";
+import { BUSINESS } from "./business";
 
 const now = new Date();
 
@@ -641,19 +642,22 @@ export const SEED_CATEGORIES: CategoryRow[] = [
 ];
 
 export const DEFAULT_SETTINGS: StoreSettings = {
-  storeName: "Ecco Frozen Food",
-  tagline: "Pusat Frozen Food & Cold Chain",
-  address: "Kota Semarang - Jawa Tengah",
-  city: "Semarang",
-  whatsapp: "0812-3456-7890",
+  storeName: BUSINESS.brandName,
+  tagline: BUSINESS.tagline,
+  address: BUSINESS.address,
+  city: BUSINESS.city,
+  whatsapp: BUSINESS.whatsapp,
   bankAccounts: [
-    { bank: "BCA", account: "012-345-6789", holder: "Ecco Frozen" },
-    { bank: "Mandiri", account: "136-00-1234567-8", holder: "Ecco Frozen" },
+    {
+      bank: BUSINESS.bank.name,
+      account: BUSINESS.bank.account,
+      holder: BUSINESS.bank.holder,
+    },
   ],
   taxEnabled: false,
   taxPercent: 11,
   receiptFooter:
-    "* SIMPAN DALAM FREEZER (-18°C) *\nTerima kasih atas kunjungan Anda!\nBarang yang dibeli tidak dapat ditukar",
+    "* SIMPAN DALAM FREEZER (-18°C) *\nTerima kasih telah berbelanja di Ecco Frozen Food!\nBarang yang dibeli tidak dapat ditukar",
 };
 
 export const SEED_ACTIVITIES: CustomerActivity[] = [];

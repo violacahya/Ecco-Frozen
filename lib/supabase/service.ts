@@ -513,7 +513,7 @@ export async function createOnlineOrder(input: {
         shipping_address: input.shippingAddress,
         shipping_city: "Kota Semarang",
         shipping_postal_code: input.shippingPostalCode || null,
-        shipping_method: "GoSend Instant Cold-Pack",
+        shipping_method: "GoSend Instant",
         shipping_cost: 0,
         total_amount: totalItemsAmount,
         status: "menunggu_ongkir", // Status awal wajib

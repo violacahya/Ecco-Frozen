@@ -9,6 +9,10 @@ const supabaseKey =
  * Memeriksa apakah konfigurasi environment variables Supabase sudah terisi.
  */
 export function isSupabaseConfigured(): boolean {
+  // Mode demo (localStorage) adalah default. Supabase hanya diaktifkan
+  // secara eksplisit lewat NEXT_PUBLIC_ENABLE_SUPABASE=true.
+  const enabled = process.env.NEXT_PUBLIC_ENABLE_SUPABASE === "true";
+  if (!enabled) return false;
   return Boolean(
     supabaseUrl &&
       supabaseKey &&

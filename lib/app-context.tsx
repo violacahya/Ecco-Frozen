@@ -50,6 +50,7 @@ import type {
 } from "./types";
 import { calcPosTotals } from "./pos-utils";
 import { localDayKey, uid } from "./utils";
+import { BUSINESS } from "./business";
 import { getCategories, getOrders, getProducts } from "./supabase/service";
 import type {
   CategoryRow,
@@ -81,7 +82,7 @@ const KEYS = {
   activities: "ecco_crm_activities_v1",
   tickets: "ecco_crm_tickets_v1",
   cart: "ecco_cart_v1",
-  settings: "ecco_settings_v1",
+  settings: "ecco_settings_v2",
 };
 
 function readJSON<T>(key: string, fallback: T): T {
@@ -618,10 +619,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const customer: Customer = {
         id: uid("cst"),
         name: input.name.trim(),
-        company: "Pelanggan Ecco Frozen",
+        company: `Pelanggan ${BUSINESS.brandName}`,
         email,
         phone: input.phone.trim(),
-        city: "Semarang",
+        city: "Kota Semarang",
         address: input.address?.trim() || undefined,
         segment: "retail",
         status: "aktif",
@@ -636,7 +637,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         email,
         password: input.password,
         role: "customer",
-        title: "Pelanggan Ecco Frozen",
+        title: `Pelanggan ${BUSINESS.brandName}`,
         phone: customer.phone,
         customerId: customer.id,
         createdAt: stamp,
@@ -1184,7 +1185,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         type: input.type,
         title: input.title.trim(),
         description: input.description.trim(),
-        authorName: currentUser?.name ?? "Tim Ecco Frozen",
+        authorName: currentUser?.name ?? `Tim ${BUSINESS.brandName}`,
         createdAt: new Date().toISOString(),
       };
       persistActivities([activity, ...activities]);

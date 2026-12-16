@@ -47,7 +47,7 @@ export function SupplierWhatsAppModal({
     if (!supplier) return "";
 
     const lines = [
-      `Halo ${supplier.name} (PIC: ${supplier.contactPerson}), kami dari Toko Ecco Frozen ingin melakukan pemesanan ulang (restock) produk:`,
+      `Halo ${supplier.name} (PIC: ${supplier.contactPerson}), kami dari Ecco Frozen Food ingin melakukan pemesanan ulang (restock) produk:`,
       `- ${selectedProduct?.name ?? "(pilih produk)"}: ${quantity.trim() || "-"}`,
     ];
 
@@ -148,7 +148,7 @@ export function SupplierWhatsAppModal({
                   })}
                 </select>
                 <span className="field-hint">
-                  Opsi produk ditarik dari katalog Ecco Frozen
+                  Opsi produk ditarik dari katalog Ecco Frozen Food
                   {supplier.suppliedCategories.length > 0
                     ? ` (pemasok ini memasok ${supplier.suppliedCategories.join(", ")})`
                     : ""}

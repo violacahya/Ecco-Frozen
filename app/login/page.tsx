@@ -79,10 +79,17 @@ export default function LoginPage() {
       if (currentUser.role === "customer") {
         router.replace("/portal");
       } else {
-        router.replace("/");
+        router.replace("/dashboard");
       }
     }
   }, [ready, currentUser, router]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("mode") === "register") {
+      setMode("register");
+    }
+  }, []);
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -128,7 +135,7 @@ export default function LoginPage() {
     setSubmitting(true);
     const result = login(email, password);
     if (result.ok) {
-      router.push(result.user?.role === "customer" ? "/portal" : "/");
+      router.push(result.user?.role === "customer" ? "/portal" : "/dashboard");
     } else {
       setError(result.error ?? "Gagal masuk. Silakan coba lagi.");
       setSubmitting(false);
@@ -148,7 +155,7 @@ export default function LoginPage() {
     setSubmitting(true);
     const result = login(account.email, account.password);
     if (result.ok) {
-      router.push(result.user?.role === "customer" ? "/portal" : "/");
+      router.push(result.user?.role === "customer" ? "/portal" : "/dashboard");
     } else {
       setError(result.error ?? "Gagal masuk dengan akun demo.");
       setSubmitting(false);
@@ -164,7 +171,7 @@ export default function LoginPage() {
               <SnowflakeIcon size={26} />
             </span>
             <div>
-              <strong>Ecco CRM</strong>
+              <strong>Ecco Frozen Food</strong>
               <small>Frozen Food Division</small>
             </div>
           </div>
@@ -223,7 +230,7 @@ export default function LoginPage() {
                 <strong>Suhu stabil -18°C · +18% repeat order</strong>
               </div>
             </div>
-            <p>© {new Date().getFullYear()} Ecco CRM · Frozen Food B2B & Portal Pelanggan</p>
+            <p>© {new Date().getFullYear()} Ecco Frozen Food · Frozen Food B2B & Portal Pelanggan</p>
           </div>
         </div>
       </section>
@@ -233,13 +240,13 @@ export default function LoginPage() {
           <div className="login-heading">
             <span className="login-mobile-brand">
               <SnowflakeIcon size={18} />
-              Ecco CRM
+              Ecco Frozen Food
             </span>
             <h2>{mode === "login" ? "Masuk ke Akun Anda" : "Pendaftaran Pelanggan"}</h2>
             <p>
               {mode === "login"
                 ? "Gunakan email dan kata sandi Anda atau pilih salah satu akun demo."
-                : "Daftarkan akun pelanggan baru untuk belanja makanan beku dan tracking pengiriman GoSend."}
+                : "Daftarkan akun pelanggan baru untuk belanja makanan beku dan tracking pengiriman GoSend Instant."}
             </p>
           </div>
 
@@ -383,7 +390,7 @@ export default function LoginPage() {
                       id="login-email"
                       type="email"
                       autoComplete="username"
-                      placeholder="nama@eccocrm.id"
+                      placeholder="nama@email.com"
                       value={email}
                       onChange={(event) => {
                         setEmail(event.target.value);

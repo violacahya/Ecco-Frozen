@@ -30,7 +30,7 @@ type NavItem = {
 };
 
 const TEAM_NAV: NavItem[] = [
-  { href: "/", label: "Dashboard", icon: DashboardIcon },
+  { href: "/dashboard", label: "Dashboard", icon: DashboardIcon },
   { href: "/customers", label: "Pelanggan", icon: UsersIcon },
   { href: "/orders", label: "Pesanan", icon: BoxIcon },
   { href: "/pos", label: "Kasir (POS)", icon: CartIcon },
@@ -92,7 +92,7 @@ export function AppShell({
     if (currentUser.role === "customer" && !isCustomerAllowed) {
       router.replace("/portal");
     } else if (currentUser.role !== "customer" && pathname.startsWith("/portal")) {
-      router.replace("/");
+      router.replace("/dashboard");
     }
   }, [ready, currentUser, pathname, router, isCustomerAllowed]);
 
@@ -106,7 +106,7 @@ export function AppShell({
         <div className="app-loading-logo">
           <SnowflakeIcon size={28} />
         </div>
-        <p>Memuat Ecco Frozen…</p>
+        <p>Memuat Ecco Frozen Food…</p>
       </div>
     );
   }
@@ -129,7 +129,7 @@ export function AppShell({
             <SnowflakeIcon size={22} />
           </span>
           <span className="brand-text">
-            <strong>Ecco Frozen</strong>
+            <strong>Ecco Frozen Food</strong>
             <small>{isCustomer ? "Portal Mitra" : "Frozen Food Partner"}</small>
           </span>
           <button
@@ -171,7 +171,7 @@ export function AppShell({
           <p className="sidebar-card-title">{isCustomer ? "Portal Pelanggan" : "Mode Demo"}</p>
           <p className="sidebar-card-text">
             {isCustomer
-              ? "Pantau kerja sama dan ajukan pesanan langsung ke tim Ecco Frozen."
+              ? "Pantau kerja sama dan ajukan pesanan langsung ke tim Ecco Frozen Food."
               : "Data tersimpan otomatis di penyimpanan browser perangkat ini."}
           </p>
         </div>
@@ -211,7 +211,7 @@ export function AppShell({
             <MenuIcon size={20} />
           </button>
           <div className="topbar-context">
-            <span className="topbar-eyebrow">Ecco Frozen</span>
+            <span className="topbar-eyebrow">Ecco Frozen Food</span>
             <span className="topbar-title">{title}</span>
           </div>
           <div className="topbar-right">
