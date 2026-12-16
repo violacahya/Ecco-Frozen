@@ -117,14 +117,14 @@ export default function CustomersPage() {
 
   if (isCustomer) {
     return (
-      <AppShell title="Pelanggan" subtitle="Halaman khusus tim internal Ecco CRM.">
+      <AppShell title="Pelanggan" subtitle="Halaman khusus tim internal Ecco Frozen Food.">
         <div className="panel">
           <EmptyState
             icon={<ShieldIcon size={26} />}
             title="Halaman khusus tim CRM"
             description="Anda sedang masuk menggunakan akun Portal Pelanggan. Silakan gunakan menu Katalog Produk atau Pesanan Saya."
             action={
-              <Link href="/" className="btn btn-primary btn-sm">
+              <Link href="/dashboard" className="btn btn-primary btn-sm">
                 Kembali ke Portal Saya
               </Link>
             }

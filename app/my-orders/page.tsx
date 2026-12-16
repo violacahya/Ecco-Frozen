@@ -6,6 +6,7 @@ import { AppShell } from "@/components/app-shell";
 import { useToast } from "@/components/toast";
 import { useApp } from "@/lib/app-context";
 import { formatDate, formatIDR } from "@/lib/utils";
+import { BUSINESS } from "@/lib/business";
 import { customerSubmitPaymentProof, getOrders } from "@/lib/supabase/service";
 import type { OrderWithItems } from "@/lib/supabase/database.types";
 import {
@@ -28,7 +29,7 @@ const STATUS_MAP: Record<
     label: "Menunggu Ongkir",
     bg: "#fef3c7",
     color: "#b45309",
-    desc: "Admin sedang menghitung tarif GoSend sesuai jarak alamat Anda.",
+    desc: "Admin sedang menghitung tarif GoSend Instant sesuai jarak alamat Anda.",
   },
   menunggu_pembayaran: {
     label: "Menunggu Pembayaran",
@@ -49,7 +50,7 @@ const STATUS_MAP: Record<
     desc: "Pembayaran terverifikasi! Produk sedang dikemas dalam thermal box (-18°C).",
   },
   dikirim: {
-    label: "Dalam Pengiriman GoSend",
+    label: "Dalam Pengiriman GoSend Instant",
     bg: "#e0f2fe",
     color: "#0369a1",
     desc: "Driver GoSend sedang menuju ke alamat pengiriman Anda.",
@@ -69,7 +70,7 @@ const STATUS_MAP: Record<
 };
 
 export default function MyOrdersPage() {
-  const { currentUser } = useApp();
+  const { currentUser, settings } = useApp();
   const { toast } = useToast();
 
   const [orders, setOrders] = useState<OrderWithItems[]>([]);
@@ -126,7 +127,7 @@ export default function MyOrdersPage() {
   return (
     <AppShell
       title="Pesanan Saya"
-      subtitle="Pantau status pengiriman GoSend dan riwayat transaksi makanan beku Anda."
+      subtitle={`Pantau status pengiriman ${BUSINESS.shippingMethod} dan riwayat transaksi makanan beku Anda.`}
       actions={
         <Link href="/catalog" className="btn btn-primary">
           <CartIcon size={16} />
@@ -254,7 +255,7 @@ export default function MyOrdersPage() {
                   >
                     <TruckIcon size={18} />
                     <span>
-                      <strong>Driver / Resi GoSend:</strong> {order.tracking_number}
+                      <strong>Driver / Resi GoSend Instant:</strong> {order.tracking_number}
                     </span>
                   </div>
                 )}
@@ -418,13 +419,15 @@ export default function MyOrdersPage() {
                 }}
               >
                 <strong style={{ color: "#1e40af", display: "block", marginBottom: "6px" }}>
-                  Rekening Transfer Bank Ecco Frozen:
+                  Rekening Transfer Bank {BUSINESS.brandName}:
                 </strong>
                 <p style={{ margin: "2px 0" }}>
-                  • <strong>BCA:</strong> 012-345-6789 (a.n. PT Ecco Frozen Nusantara)
+                  • <strong>{settings.bankName}:</strong> {settings.bankAccount} (a.n.{" "}
+                  {settings.bankHolder})
                 </p>
-                <p style={{ margin: "2px 0" }}>
-                  • <strong>Mandiri:</strong> 136-00-1234567-8 (a.n. PT Ecco Frozen Nusantara)
+                <p style={{ margin: "2px 0", fontSize: "12px", color: "#475569" }}>
+                  Transfer sesuai total pembayaran, lalu unggah bukti transfer melalui tombol
+                  yang tersedia.
                 </p>
               </div>
             )}

@@ -68,7 +68,7 @@ export function CustomerPortalHome() {
   return (
     <AppShell
       title="Portal Pelanggan"
-      subtitle={`Selamat datang di layanan B2B ${linkedCustomer?.company ?? "Ecco Frozen"}.`}
+      subtitle={`Selamat datang di layanan B2B ${linkedCustomer?.company ?? "Ecco Frozen Food"}.`}
       actions={
         <>
           <Link href="/portal-profile" className="btn btn-ghost">
@@ -86,7 +86,7 @@ export function CustomerPortalHome() {
         <div>
           <p className="welcome-eyebrow">
             <SparkIcon size={15} />
-            Mitra {linkedCustomer ? SEGMENT_LABEL[linkedCustomer.segment] : "Resmi"} · Ecco Frozen
+            Mitra {linkedCustomer ? SEGMENT_LABEL[linkedCustomer.segment] : "Resmi"} · Ecco Frozen Food
           </p>
           <h2 className="welcome-title">Halo, {firstName} 👋</h2>
           <p className="welcome-text">
@@ -253,7 +253,7 @@ export function CustomerPortalHome() {
           <div className="panel-head">
             <div>
               <h3 className="panel-title">Tiket & Bantuan Terbaru</h3>
-              <p className="panel-subtitle">Komunikasi langsung dengan tim Ecco</p>
+              <p className="panel-subtitle">Komunikasi langsung dengan tim Ecco Frozen Food</p>
             </div>
             <Link href="/portal-profile" className="text-link">
               Kelola

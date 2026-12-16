@@ -15,6 +15,7 @@ import {
   MessageIcon,
   PackageIcon,
   PrinterIcon,
+  ShieldIcon,
   SnowflakeIcon,
   TruckIcon,
   UserCheckIcon,
@@ -77,7 +78,7 @@ export function AppShell({
       ).length;
 
       return [
-        { href: "/", label: "Portal Saya", icon: DashboardIcon },
+        { href: "/dashboard", label: "Portal Saya", icon: DashboardIcon },
         { href: "/catalog", label: "Katalog Frozen", icon: PackageIcon },
         {
           href: "/cart",
@@ -96,6 +97,7 @@ export function AppShell({
           label: "Profil & Bantuan",
           icon: MessageIcon,
         },
+        { href: "/profile", label: "Keamanan Akun", icon: ShieldIcon },
       ];
     }
 
@@ -104,7 +106,7 @@ export function AppShell({
     ).length;
 
     const base: NavItem[] = [
-      { href: "/", label: "Dashboard CRM", icon: DashboardIcon },
+      { href: "/dashboard", label: "Dashboard CRM", icon: DashboardIcon },
       {
         href: "/admin/orders",
         label: "Pesanan Online",
@@ -118,7 +120,9 @@ export function AppShell({
     ];
     if (isAdmin) {
       base.push({ href: "/users", label: "Manajemen Akun", icon: UserPlusIcon });
+      base.push({ href: "/settings", label: "Pengaturan", icon: ShieldIcon });
     }
+    base.push({ href: "/profile", label: "Profil Saya", icon: UserCheckIcon });
     return base;
   }, [isCustomer, isAdmin, isStaff, currentUser, cart, dbOrders]);
 
@@ -128,7 +132,7 @@ export function AppShell({
         <div className="app-loading-logo">
           <SnowflakeIcon size={28} />
         </div>
-        <p>Memuat Ecco CRM…</p>
+        <p>Memuat Ecco Frozen Food…</p>
       </div>
     );
   }
@@ -149,7 +153,7 @@ export function AppShell({
             <SnowflakeIcon size={22} />
           </span>
           <span className="brand-text">
-            <strong>Ecco CRM</strong>
+            <strong>Ecco Frozen Food</strong>
             <small>{isCustomer ? "Portal Pelanggan" : "Frozen Food Division"}</small>
           </span>
           <button
@@ -238,7 +242,7 @@ export function AppShell({
           </button>
           <div className="topbar-context">
             <span className="topbar-eyebrow">
-              {isCustomer ? "Portal Pelanggan · Ecco Frozen" : "Ecco CRM"}
+              {isCustomer ? "Portal Pelanggan · Ecco Frozen Food" : "Ecco Frozen Food"}
             </span>
             <span className="topbar-title">{title}</span>
           </div>

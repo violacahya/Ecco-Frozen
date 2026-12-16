@@ -6,6 +6,7 @@ import { AppShell } from "@/components/app-shell";
 import { useToast } from "@/components/toast";
 import { useApp } from "@/lib/app-context";
 import { formatIDR } from "@/lib/utils";
+import { BUSINESS } from "@/lib/business";
 import type { ProductWithInventory } from "@/lib/supabase/database.types";
 import {
   CartIcon,
@@ -86,7 +87,7 @@ export default function CatalogPage() {
   return (
     <AppShell
       title="Katalog Produk"
-      subtitle="Pilihan produk makanan beku higienis dengan jaminan rantai dingin (-18°C)."
+      subtitle="Pilihan produk makanan beku berkualitas dengan jaminan rantai dingin (-18°C)."
       actions={
         <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
           {(isAdmin || isStaff) && (
@@ -134,9 +135,9 @@ export default function CatalogPage() {
           <SnowflakeIcon size={24} />
         </span>
         <div style={{ flex: 1, fontSize: "13px", color: "#0369a1" }}>
-          <strong>Layanan Pengiriman Resmi:</strong> Khusus area <strong>Kota Semarang</strong>{" "}
-          menggunakan <strong>GoSend Instant Cold-Pack</strong> dengan thermal insulated bag agar
-          suhu produk tetap terjaga beku (-18°C) sampai di tangan Anda.
+          <strong>Metode Pengiriman Resmi:</strong> {BUSINESS.shippingArea} menggunakan{" "}
+          <strong>{BUSINESS.shippingMethod}</strong> dengan pengemasan thermal agar suhu produk
+          tetap terjaga beku (-18°C) sampai di tangan Anda.
         </div>
       </div>
 
@@ -195,7 +196,7 @@ export default function CatalogPage() {
             title={dbProducts.length === 0 ? "Katalog Produk Belum Diisi" : "Produk Tidak Ditemukan"}
             description={
               dbProducts.length === 0
-                ? "Daftar produk resmi Ecco Frozen Food belum dimasukkan ke database Supabase. Pengelola dapat menambahkan produk melalui menu Kelola Produk."
+                ? `Daftar produk ${BUSINESS.brandName} belum dimasukkan ke database Supabase. Pengelola dapat menambahkan produk melalui menu Kelola Produk.`
                 : `Tidak ada produk yang cocok dengan pencarian "${search}". Silakan coba kata kunci lain.`
             }
           />
@@ -347,7 +348,7 @@ export default function CatalogPage() {
                       overflow: "hidden",
                     }}
                   >
-                    {product.description || "Kemasan higienis, kualitas beku terbaik."}
+                    {product.description || `Produk makanan beku pilihan ${BUSINESS.brandName}.`}
                   </p>
 
                   <div
@@ -479,7 +480,7 @@ export default function CatalogPage() {
                 <span style={{ color: "#64748b" }}>Kemasan: {selectedProduct.unit}</span>
               </div>
               <p style={{ fontSize: "14px", color: "#475569", lineHeight: 1.5 }}>
-                {selectedProduct.description || "Produk makanan beku pilihan Ecco Frozen Food."}
+                {selectedProduct.description || `Produk makanan beku pilihan ${BUSINESS.brandName}.`}
               </p>
             </div>
 
@@ -509,7 +510,7 @@ export default function CatalogPage() {
                 )}
               </div>
               <div>
-                <strong>Metode Pengiriman:</strong> GoSend Instant Cold-Pack (Kota Semarang)
+                <strong>Metode Pengiriman:</strong> {BUSINESS.shippingMethod} ({BUSINESS.shippingArea})
               </div>
             </div>
 

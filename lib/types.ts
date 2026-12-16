@@ -12,7 +12,11 @@ export interface User {
   id: string;
   name: string;
   email: string;
-  password: string;
+  /** @deprecated Hanya untuk migrasi data lama. Kata sandi disimpan sebagai hash. */
+  password?: string;
+  passwordHash?: string;
+  passwordSalt?: string;
+  passwordUpdatedAt?: string;
   role: Role;
   title: string;
   phone?: string;
@@ -102,10 +106,56 @@ export interface SupportTicket {
 export interface Session {
   userId: string;
   loginAt: string;
+  lastActiveAt?: string;
+  expiresAt?: string;
+  idleDeadline?: string;
+  remember?: boolean;
+}
+
+export interface AppSettings {
+  companyName: string;
+  address: string;
+  city: string;
+  phone: string;
+  whatsapp: string;
+  website: string;
+  taxEnabled: boolean;
+  taxPercent: number;
+  receiptFooter: string;
+  bankName: string;
+  bankAccount: string;
+  bankHolder: string;
+  updatedAt: string;
+}
+
+export type AuditAction =
+  | "login"
+  | "logout"
+  | "profile_update"
+  | "password_change"
+  | "password_reset"
+  | "user_create"
+  | "user_delete"
+  | "settings_update"
+  | "backup_export"
+  | "backup_import"
+  | "data_reset"
+  | "order_status";
+
+export interface AuditLogEntry {
+  id: string;
+  action: AuditAction;
+  actorId: string;
+  actorName: string;
+  detail: string;
+  createdAt: string;
 }
 
 export type CustomerInput = Omit<Customer, "id" | "createdAt" | "updatedAt">;
-export type UserInput = Omit<User, "id" | "createdAt">;
+export type UserInput = Omit<
+  User,
+  "id" | "createdAt" | "password" | "passwordHash" | "passwordSalt" | "passwordUpdatedAt"
+> & { password: string };
 
 export const STATUS_LABEL: Record<CustomerStatus, string> = {
   aktif: "Aktif",

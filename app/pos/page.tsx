@@ -5,6 +5,7 @@ import { AppShell } from "@/components/app-shell";
 import { useToast } from "@/components/toast";
 import { useApp } from "@/lib/app-context";
 import { formatDateTime, formatIDR } from "@/lib/utils";
+import { BUSINESS } from "@/lib/business";
 import {
   checkoutPos,
   getCategories,
@@ -856,10 +857,8 @@ export default function PosCashierPage() {
                     }}
                   >
                     <div>
-                      BCA: <strong>012-345-6789</strong> (Ecco Frozen)
-                    </div>
-                    <div>
-                      Mandiri: <strong>136-00-1234567-8</strong>
+                      {BUSINESS.bank.name}: <strong>{BUSINESS.bank.account}</strong> (a.n.{" "}
+                      {BUSINESS.bank.holder})
                     </div>
                     <small style={{ color: "var(--text-muted)" }}>
                       Pastikan mutasi transfer telah masuk ke m-banking sebelum selesaikan transaksi.
@@ -895,7 +894,7 @@ export default function PosCashierPage() {
                     </div>
                     <div style={{ fontSize: "0.75rem", fontWeight: 600 }}>QRIS ECCO FROZEN FOOD</div>
                     <div style={{ fontSize: "0.7rem", color: "var(--text-muted)" }}>
-                      Scan via BCA, Mandiri, GoPay, OVO, ShopeePay
+                      Scan QRIS menggunakan aplikasi bank atau dompet digital Anda
                     </div>
                   </div>
                 )}
@@ -956,9 +955,10 @@ export default function PosCashierPage() {
             >
               <div style={{ textAlign: "center", marginBottom: "0.5rem" }}>
                 <div style={{ fontWeight: "bold", fontSize: "14px" }}>ECCO FROZEN FOOD</div>
-                <div>Pusat Frozen Food & Cold Chain</div>
-                <div>Kota Semarang - Jawa Tengah</div>
-                <div>WA: 0812-3456-7890</div>
+                <div>{BUSINESS.tagline}</div>
+                <div>{BUSINESS.address}</div>
+                <div>WA: {BUSINESS.whatsappDisplay}</div>
+                <div>Telepon: {BUSINESS.phone}</div>
               </div>
 
               <div style={{ borderBottom: "1px dashed #000", margin: "0.5rem 0" }} />

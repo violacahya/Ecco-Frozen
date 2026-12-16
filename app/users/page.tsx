@@ -27,7 +27,15 @@ const EMPTY: UserInput = {
 };
 
 export default function UsersPage() {
-  const { users, currentUser, isAdmin, addUser, deleteUser, resetDemoData } = useApp();
+  const {
+    users,
+    currentUser,
+    isAdmin,
+    addUser,
+    deleteUser,
+    resetDemoData,
+    adminResetPassword,
+  } = useApp();
   const { toast } = useToast();
   const router = useRouter();
 
@@ -36,6 +44,11 @@ export default function UsersPage() {
   const [errors, setErrors] = useState<Partial<Record<keyof UserInput, string>>>({});
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [resetOpen, setResetOpen] = useState(false);
+  const [passwordReset, setPasswordReset] = useState<{
+    name: string;
+    email: string;
+    password: string;
+  } | null>(null);
 
   const targetUser = users.find((user) => user.id === deletingId) ?? null;
 
@@ -81,7 +94,7 @@ export default function UsersPage() {
     else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim()))
       next.email = "Format email tidak valid.";
     if (!form.title.trim()) next.title = "Jabatan wajib diisi.";
-    if (form.password.length < 6) next.password = "Kata sandi minimal 6 karakter.";
+    if (form.password.length < 8) next.password = "Kata sandi minimal 8 karakter.";
     setErrors(next);
     if (Object.keys(next).length > 0) return;
 
@@ -162,7 +175,7 @@ export default function UsersPage() {
         <div className="panel-head">
           <div>
             <h3 className="panel-title">Daftar Pengguna</h3>
-            <p className="panel-subtitle">Akun yang memiliki akses ke Ecco CRM</p>
+            <p className="panel-subtitle">Akun yang memiliki akses ke Ecco Frozen Food</p>
           </div>
           <span className="panel-badge">{users.length} akun</span>
         </div>
@@ -196,6 +209,26 @@ export default function UsersPage() {
                   {user.role === "admin" ? <ShieldIcon size={13} /> : null}
                   {ROLE_LABEL[user.role]}
                 </span>
+                <button
+                  type="button"
+                  className="icon-button"
+                  aria-label={`Reset kata sandi ${user.name}`}
+                  title="Reset kata sandi"
+                  onClick={() => {
+                    const result = adminResetPassword(user.id);
+                    if (!result.ok || !result.temporaryPassword) {
+                      toast(result.error ?? "Gagal mereset kata sandi.", "error");
+                      return;
+                    }
+                    setPasswordReset({
+                      name: user.name,
+                      email: user.email,
+                      password: result.temporaryPassword,
+                    });
+                  }}
+                >
+                  <ShieldIcon size={16} />
+                </button>
                 <button
                   type="button"
                   className="icon-button icon-button-danger"
@@ -302,14 +335,15 @@ export default function UsersPage() {
               type="text"
               value={form.password}
               onChange={(event) => setField("password", event.target.value)}
-              placeholder="Minimal 6 karakter"
+              placeholder="Minimal 8 karakter, gabungan huruf & angka"
               className={errors.password ? "input-error" : ""}
             />
             {errors.password ? (
               <span className="field-error">{errors.password}</span>
             ) : (
               <span className="field-hint">
-                Kata sandi ditampilkan agar mudah dibagikan ke anggota tim (khusus demo).
+                Kata sandi disimpan sebagai hash. Bagikan kata sandi awal ke anggota tim, lalu
+                minta mereka menggantinya di halaman Profil.
               </span>
             )}
           </div>
@@ -370,6 +404,44 @@ export default function UsersPage() {
             dipulihkan. Anda akan diarahkan kembali ke halaman masuk.
           </p>
         </div>
+      </Modal>
+      <Modal
+        open={Boolean(passwordReset)}
+        size="sm"
+        title="Kata sandi sementara"
+        description="Sampaikan kata sandi ini secara aman. Pengguna disarankan segera menggantinya di halaman Profil."
+        onClose={() => setPasswordReset(null)}
+        footer={
+          <button type="button" className="btn btn-primary" onClick={() => setPasswordReset(null)}>
+            Selesai
+          </button>
+        }
+      >
+        {passwordReset && (
+          <div className="form-stack">
+            <p className="panel-subtitle">
+              Akun <strong>{passwordReset.name}</strong> · {passwordReset.email}
+            </p>
+            <div className="demo-code">
+              <span>Kata sandi baru</span>
+              <strong style={{ letterSpacing: "0.08em" }}>{passwordReset.password}</strong>
+            </div>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(passwordReset.password);
+                  toast("Kata sandi disalin ke clipboard.");
+                } catch {
+                  toast("Gagal menyalin. Salin kata sandi secara manual.", "error");
+                }
+              }}
+            >
+              Salin kata sandi
+            </button>
+          </div>
+        )}
       </Modal>
     </AppShell>
   );

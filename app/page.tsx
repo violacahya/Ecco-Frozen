@@ -1,390 +1,424 @@
-"use client";
-
-import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { AppShell } from "@/components/app-shell";
-import { BarChart, DonutChart } from "@/components/charts";
-import { Avatar, StatusBadge } from "@/components/ui";
-import { useToast } from "@/components/toast";
-import { useApp } from "@/lib/app-context";
-import { SEGMENT_LABEL, type Customer, type CustomerSegment } from "@/lib/types";
-import { compactIDR, cn, formatDate, formatIDR, relativeTime } from "@/lib/utils";
+import type { Metadata } from "next";
 import {
-  BuildingIcon,
-  ChevronRightIcon,
+  SnowflakeIcon,
+  ShieldIcon,
+  ThermometerIcon,
+  TruckIcon,
   PackageIcon,
-  PlusIcon,
-  SparkIcon,
-  TrendUpIcon,
-  UsersIcon,
   WalletIcon,
+  UsersIcon,
+  PhoneIcon,
+  MapPinIcon,
+  ClockIcon,
+  CheckIcon,
+  SparkIcon,
+  ChevronRightIcon,
 } from "@/components/icons";
-import { CustomerFormModal } from "@/components/customer-form-modal";
-import { CustomerDetailModal } from "@/components/customer-detail-modal";
-import { CustomerPortalHome } from "@/components/customer-portal-home";
+import { SEED_PRODUCTS } from "@/lib/seed";
+import { CATEGORY_LABEL, type ProductCategory } from "@/lib/types";
+import { formatIDR } from "@/lib/utils";
+import { BUSINESS, PHONE_URL, whatsappUrl } from "@/lib/business";
 
-const STATUS_COLORS = {
-  aktif: "#16a34a",
-  prospek: "#0b7fe8",
-  nonaktif: "#94a3b8",
+export const metadata: Metadata = {
+  alternates: { canonical: "/" },
 };
 
-export default function DashboardPage() {
-  const { customers, orders, currentUser, isCustomer } = useApp();
-  const { toast } = useToast();
-  const [formOpen, setFormOpen] = useState(false);
-  const [editing, setEditing] = useState<Customer | null>(null);
-  const [viewing, setViewing] = useState<Customer | null>(null);
-  const [todayLabel, setTodayLabel] = useState("");
+const CATEGORIES: ProductCategory[] = ["seafood", "daging", "olahan", "sayur"];
 
-  useEffect(() => {
-    setTodayLabel(
-      new Date().toLocaleDateString("id-ID", {
-        weekday: "long",
-        day: "numeric",
-        month: "long",
-        year: "numeric",
-      }),
-    );
-  }, []);
+const FAQ = [
+  {
+    q: "Apakah produk Ecco Frozen Food memiliki sertifikasi?",
+    a: "Informasi sertifikasi dan izin edar setiap produk dapat ditanyakan langsung kepada tim kami melalui WhatsApp. Kami hanya bekerja sama dengan pemasok terpilih.",
+  },
+  {
+    q: "Berapa minimal pembelian (MOQ)?",
+    a: "Minimal pembelian mengikuti ketentuan setiap produk yang tercantum di katalog. Untuk kebutuhan grosir dalam jumlah besar, silakan hubungi tim sales kami.",
+  },
+  {
+    q: "Bagaimana sistem pengiriman dan rantai pendinginnya?",
+    a: "Pengiriman online saat ini khusus melayani Kota Semarang melalui GoSend Instant. Produk dikemas dengan insulated cold-pack agar tetap beku pada suhu -18°C hingga diterima.",
+  },
+  {
+    q: "Apakah bisa membuka akun mitra dan memesan online?",
+    a: "Bisa. Daftar akun pelanggan, telusuri katalog, buat pesanan, dan pantau status pengiriman langsung dari portal mitra.",
+  },
+  {
+    q: "Metode pembayaran apa saja yang tersedia?",
+    a: "Pembayaran pesanan online dilakukan melalui transfer bank ke rekening resmi BCA 7830286441 a.n. Sri Hastuti. Detail tagihan tersedia pada halaman pesanan Anda.",
+  },
+];
 
-  const stats = useMemo(() => {
-    const total = customers.length;
-    const aktif = customers.filter((c) => c.status === "aktif");
-    const prospek = customers.filter((c) => c.status === "prospek");
-    const nonaktif = customers.filter((c) => c.status === "nonaktif");
-    const activeValue = aktif.reduce((sum, c) => sum + c.value, 0);
-    const pipelineValue = prospek.reduce((sum, c) => sum + c.value, 0);
-    const pendingOrders = orders.filter((o) => o.status === "menunggu" || o.status === "diproses").length;
-
-    const now = new Date();
-    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
-    const prevMonthStart = new Date(now.getFullYear(), now.getMonth() - 1, 1).getTime();
-    const newThisMonth = customers.filter((c) => new Date(c.createdAt).getTime() >= monthStart).length;
-    const newPrevMonth = customers.filter((c) => {
-      const t = new Date(c.createdAt).getTime();
-      return t >= prevMonthStart && t < monthStart;
-    }).length;
-
-    const months = Array.from({ length: 6 }).map((_, index) => {
-      const date = new Date(now.getFullYear(), now.getMonth() - (5 - index), 1);
-      const next = new Date(now.getFullYear(), now.getMonth() - (4 - index), 1);
-      const value = customers.filter((c) => {
-        const t = new Date(c.createdAt).getTime();
-        return t >= date.getTime() && t < next.getTime();
-      }).length;
-      return {
-        label: date.toLocaleDateString("id-ID", { month: "short" }),
-        value,
-      };
-    });
-
-    return {
-      total,
-      aktif: aktif.length,
-      prospek: prospek.length,
-      nonaktif: nonaktif.length,
-      activeValue,
-      pipelineValue,
-      pendingOrders,
-      newThisMonth,
-      newPrevMonth,
-      months,
-    };
-  }, [customers, orders]);
-
-  const segments = useMemo(() => {
-    const order: CustomerSegment[] = ["distributor", "retail", "horeca", "industri"];
-    return order.map((segment) => {
-      const list = customers.filter((c) => c.segment === segment);
-      return {
-        segment,
-        count: list.length,
-        value: list.reduce((sum, c) => sum + c.value, 0),
-      };
-    });
-  }, [customers]);
-
-  const recent = useMemo(
-    () =>
-      [...customers]
-        .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
-        .slice(0, 5),
-    [customers],
-  );
-
-  const viewingCustomer = useMemo(
-    () => (viewing ? customers.find((c) => c.id === viewing.id) ?? null : null),
-    [viewing, customers],
-  );
-
-  if (isCustomer) {
-    return <CustomerPortalHome />;
-  }
-
-  const maxSegment = Math.max(...segments.map((s) => s.value), 1);
-  const growth =
-    stats.newPrevMonth === 0
-      ? stats.newThisMonth > 0
-        ? 100
-        : 0
-      : Math.round(((stats.newThisMonth - stats.newPrevMonth) / stats.newPrevMonth) * 100);
-
-  const firstName = currentUser?.name.split(" ")[0] ?? "";
+export default function LandingPage() {
+  const featured = SEED_PRODUCTS.slice(0, 4);
 
   return (
-    <AppShell
-      title="Dashboard"
-      subtitle={`Ringkasan performa pelanggan, ${todayLabel || "hari ini"}.`}
-      actions={
-        <>
-          <Link href="/orders" className="btn btn-ghost">
-            <PackageIcon size={18} />
-            Pesanan ({stats.pendingOrders})
-          </Link>
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={() => {
-              setEditing(null);
-              setFormOpen(true);
-            }}
+    <div className="landing">
+      <header className="landing-header">
+        <div className="landing-container landing-header-inner">
+          <Link
+            href="/"
+            className="landing-brand"
+            aria-label={`${BUSINESS.brandName} — beranda`}
           >
-            <PlusIcon size={18} />
-            Tambah Pelanggan
-          </button>
-        </>
-      }
-    >
-      <section className="welcome-banner">
-        <div>
-          <p className="welcome-eyebrow">
-            <SparkIcon size={15} />
-            Selamat datang kembali
-          </p>
-          <h2 className="welcome-title">Halo, {firstName} 👋</h2>
-          <p className="welcome-text">
-            Ada <strong>{stats.prospek} prospek</strong> menunggu tindak lanjut senilai{" "}
-            <strong>{compactIDR(stats.pipelineValue)}</strong> serta{" "}
-            <strong>{stats.pendingOrders} pesanan pelanggan</strong> yang perlu diproses.
-          </p>
-        </div>
-        <div className="welcome-stats">
-          <div>
-            <span>Pipeline aktif</span>
-            <strong>{formatIDR(stats.pipelineValue)}</strong>
-          </div>
-          <div>
-            <span>Pelanggan baru bulan ini</span>
-            <strong>{stats.newThisMonth} pelanggan</strong>
-          </div>
-        </div>
-      </section>
-
-      <section className="stat-grid">
-        <article className="stat-card">
-          <div className="stat-top">
-            <span className="stat-icon stat-icon-blue">
-              <UsersIcon size={20} />
+            <span className="brand-mark">
+              <SnowflakeIcon size={20} />
             </span>
-            <span className={cn("stat-chip", growth < 0 && "stat-chip-red")}>
-              <TrendUpIcon size={14} />
-              {growth >= 0 ? "+" : ""}
-              {growth}%
+            <span>
+              <strong>{BUSINESS.brandName}</strong>
+              <small>{BUSINESS.tagline}</small>
             </span>
-          </div>
-          <p className="stat-label">Total Pelanggan</p>
-          <p className="stat-value">{stats.total}</p>
-          <p className="stat-foot">{stats.newThisMonth} baru bulan ini</p>
-        </article>
-
-        <article className="stat-card">
-          <div className="stat-top">
-            <span className="stat-icon stat-icon-green">
-              <BuildingIcon size={20} />
-            </span>
-            <span className="stat-chip stat-chip-muted">
-              {stats.total ? Math.round((stats.aktif / stats.total) * 100) : 0}% dari total
-            </span>
-          </div>
-          <p className="stat-label">Pelanggan Aktif</p>
-          <p className="stat-value">{stats.aktif}</p>
-          <p className="stat-foot">{stats.nonaktif} pelanggan nonaktif</p>
-        </article>
-
-        <article className="stat-card">
-          <div className="stat-top">
-            <span className="stat-icon stat-icon-orange">
-              <SparkIcon size={20} />
-            </span>
-            <span className="stat-chip stat-chip-warm">Perlu follow-up</span>
-          </div>
-          <p className="stat-label">Prospek Berjalan</p>
-          <p className="stat-value">{stats.prospek}</p>
-          <p className="stat-foot">Potensi {compactIDR(stats.pipelineValue)}</p>
-        </article>
-
-        <article className="stat-card">
-          <div className="stat-top">
-            <span className="stat-icon stat-icon-purple">
-              <WalletIcon size={20} />
-            </span>
-            <span className="stat-chip stat-chip-muted">Kontrak aktif</span>
-          </div>
-          <p className="stat-label">Nilai Pelanggan Aktif</p>
-          <p className="stat-value stat-value-sm">{compactIDR(stats.activeValue)}</p>
-          <p className="stat-foot">Total nilai kerja sama berjalan</p>
-        </article>
-      </section>
-
-      <section className="grid-charts">
-        <article className="panel">
-          <div className="panel-head">
-            <div>
-              <h3 className="panel-title">Pelanggan Baru</h3>
-              <p className="panel-subtitle">6 bulan terakhir</p>
-            </div>
-            <span className="panel-badge">Total {stats.months.reduce((s, m) => s + m.value, 0)}</span>
-          </div>
-          <BarChart data={stats.months} />
-        </article>
-
-        <article className="panel">
-          <div className="panel-head">
-            <div>
-              <h3 className="panel-title">Distribusi Status</h3>
-              <p className="panel-subtitle">Berdasarkan seluruh pelanggan</p>
-            </div>
-          </div>
-          <DonutChart
-            centerValue={String(stats.total)}
-            centerLabel="Pelanggan"
-            data={[
-              { label: "Aktif", value: stats.aktif, color: STATUS_COLORS.aktif },
-              { label: "Prospek", value: stats.prospek, color: STATUS_COLORS.prospek },
-              { label: "Nonaktif", value: stats.nonaktif, color: STATUS_COLORS.nonaktif },
-            ]}
-          />
-        </article>
-      </section>
-
-      <section className="grid-bottom">
-        <article className="panel">
-          <div className="panel-head">
-            <div>
-              <h3 className="panel-title">Pelanggan Terbaru</h3>
-              <p className="panel-subtitle">Klik baris untuk membuka detail pelanggan 360°</p>
-            </div>
-            <Link href="/customers" className="text-link">
-              Lihat semua
-              <ChevronRightIcon size={16} />
+          </Link>
+          <nav className="landing-nav" aria-label="Navigasi situs">
+            <a href="#produk">Produk</a>
+            <a href="#keunggulan">Keunggulan</a>
+            <a href="#faq">FAQ</a>
+            <a href="#kontak">Kontak</a>
+          </nav>
+          <div className="landing-header-actions">
+            <Link href="/login" className="btn btn-ghost btn-sm">
+              Masuk
+            </Link>
+            <Link href="/login?mode=register" className="btn btn-primary btn-sm">
+              Daftar Mitra
             </Link>
           </div>
+        </div>
+      </header>
 
-          <div className="table-wrap">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Pelanggan</th>
-                  <th>Segmen</th>
-                  <th>Status</th>
-                  <th>Nilai</th>
-                  <th>Diperbarui</th>
-                </tr>
-              </thead>
-              <tbody>
-                {recent.map((customer: Customer) => (
-                  <tr
-                    key={customer.id}
-                    className="clickable-row"
-                    onClick={() => setViewing(customer)}
-                  >
-                    <td>
-                      <div className="person-cell">
-                        <Avatar name={customer.name} id={customer.id} size="sm" />
-                        <div>
-                          <span className="person-name">{customer.name}</span>
-                          <span className="person-sub">{customer.company}</span>
-                        </div>
-                      </div>
-                    </td>
-                    <td>
-                      <span className="segment-text">{SEGMENT_LABEL[customer.segment]}</span>
-                    </td>
-                    <td>
-                      <StatusBadge status={customer.status} />
-                    </td>
-                    <td className="cell-strong">{compactIDR(customer.value)}</td>
-                    <td className="cell-muted">{relativeTime(customer.updatedAt)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </article>
-
-        <article className="panel">
-          <div className="panel-head">
-            <div>
-              <h3 className="panel-title">Nilai per Segmen</h3>
-              <p className="panel-subtitle">Total kontrak seluruh pelanggan</p>
+      <main>
+        <section className="landing-hero">
+          <div className="landing-container landing-hero-grid">
+            <div className="landing-hero-copy">
+              <p className="landing-eyebrow">
+                <SparkIcon size={15} />
+                Distributor frozen food B2B · Kota Semarang
+              </p>
+              <h1>
+                Pasokan frozen food berkualitas untuk <span>bisnis Anda.</span>
+              </h1>
+              <p className="landing-lead">
+                Seafood, ayam, daging, dan makanan olahan beku dengan rantai dingin
+                terjaga -18°C. Pesan grosir, pantau pengiriman, dan kelola pesanan mitra
+                dalam satu portal.
+              </p>
+              <div className="landing-cta">
+                <Link href="/login?mode=register" className="btn btn-primary btn-lg">
+                  Jadi Mitra Grosir
+                  <ChevronRightIcon size={18} />
+                </Link>
+                <a
+                  href={whatsappUrl(
+                    "Halo Ecco Frozen Food, saya ingin bertanya soal pasokan frozen food.",
+                  )}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="btn btn-ghost btn-lg"
+                >
+                  <PhoneIcon size={18} />
+                  Konsultasi via WhatsApp
+                </a>
+              </div>
+              <div className="landing-trust">
+                <span>
+                  <ShieldIcon size={16} /> GoSend Instant
+                </span>
+                <span>
+                  <ThermometerIcon size={16} /> Rantai -18°C
+                </span>
+                <span>
+                  <TruckIcon size={16} /> Khusus Kota Semarang
+                </span>
+              </div>
             </div>
-          </div>
-          <ul className="segment-list">
-            {segments.map((item) => (
-              <li key={item.segment}>
-                <div className="segment-row">
-                  <span>{SEGMENT_LABEL[item.segment]}</span>
-                  <strong>{compactIDR(item.value)}</strong>
+
+            <div className="landing-hero-panel">
+              <div className="landing-hero-card">
+                <div className="landing-hero-card-head">
+                  <span className="stat-icon stat-icon-blue">
+                    <SnowflakeIcon size={20} />
+                  </span>
+                  <div>
+                    <strong>Pemantauan Rantai Dingin</strong>
+                    <small>Stabil sepanjang perjalanan</small>
+                  </div>
+                </div>
+                <div className="landing-temp">
+                  <strong>-18.2°C</strong>
+                  <span className="badge badge-soft">Suhu ideal</span>
                 </div>
                 <div className="progress">
-                  <span
-                    className={`progress-bar progress-${item.segment}`}
-                    style={{ width: `${Math.max((item.value / maxSegment) * 100, item.value ? 4 : 0)}%` }}
-                  />
+                  <span className="progress-bar progress-aktif" style={{ width: "92%" }} />
                 </div>
-                <span className="segment-count">{item.count} pelanggan</span>
-              </li>
-            ))}
-          </ul>
-          <div className="panel-note">
-            <span className="panel-note-icon">
-              <TrendUpIcon size={16} />
-            </span>
-            <p>
-              Segmen <strong>distributor</strong> menyumbang kontribusi nilai terbesar. Fokuskan
-              upaya retensi pada segmen ini.
+                <ul className="landing-hero-list">
+                  <li>
+                    <CheckIcon size={15} /> Sortir kualitas harian
+                  </li>
+                  <li>
+                    <CheckIcon size={15} /> Kemasan food-grade
+                  </li>
+                  <li>
+                    <CheckIcon size={15} /> Stok real-time di portal
+                  </li>
+                </ul>
+              </div>
+              <div className="landing-hero-mini">
+                <div>
+                  <strong>08.00–19.00</strong>
+                  <span>Buka setiap hari</span>
+                </div>
+                <div>
+                  <strong>GoSend Instant</strong>
+                  <span>Pengiriman resmi</span>
+                </div>
+                <div>
+                  <strong>Kota Semarang</strong>
+                  <span>Area layanan</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section className="landing-section" id="produk">
+          <div className="landing-container">
+            <div className="landing-section-head">
+              <p className="landing-eyebrow">Katalog Produk</p>
+              <h2>Produk beku berkualitas untuk kebutuhan bisnis</h2>
+              <p>
+                Harga grosir, stok terbaru, dan satuan yang jelas untuk restoran, katering,
+                retail, hingga industri.
+              </p>
+            </div>
+
+            <div className="landing-categories">
+              {CATEGORIES.map((category) => (
+                <article key={category} className="landing-category-card">
+                  <span className="landing-category-icon">
+                    <PackageIcon size={20} />
+                  </span>
+                  <h3>{CATEGORY_LABEL[category]}</h3>
+                  <p>
+                    {SEED_PRODUCTS.filter((product) => product.category === category).length}{" "}
+                    produk tersedia dengan stok siap kirim.
+                  </p>
+                </article>
+              ))}
+            </div>
+
+            <div className="landing-products">
+              {featured.map((product) => (
+                <article key={product.id} className="landing-product-card">
+                  <span className="landing-product-badge">
+                    {product.badge ?? CATEGORY_LABEL[product.category]}
+                  </span>
+                  <h3>{product.name}</h3>
+                  <p>{product.description}</p>
+                  <div className="landing-product-foot">
+                    <div>
+                      <strong>{formatIDR(product.price)}</strong>
+                      <small>/ {product.unit}</small>
+                    </div>
+                    <span className="cell-muted">
+                      MOQ {product.minOrder} {product.unit}
+                    </span>
+                  </div>
+                </article>
+              ))}
+            </div>
+
+            <div className="landing-center">
+              <Link href="/login" className="btn btn-primary">
+                Lihat Katalog Lengkap
+                <ChevronRightIcon size={18} />
+              </Link>
+            </div>
+          </div>
+        </section>
+
+        <section className="landing-section landing-section-alt" id="keunggulan">
+          <div className="landing-container">
+            <div className="landing-section-head">
+              <p className="landing-eyebrow">Mengapa Ecco Frozen Food</p>
+              <h2>Partner pasokan yang bisa diandalkan</h2>
+            </div>
+            <div className="landing-features">
+              <article>
+                <span className="landing-feature-icon">
+                  <ThermometerIcon size={22} />
+                </span>
+                <h3>Rantai dingin terjaga</h3>
+                <p>
+                  Produk disimpan dan dikirim dalam kondisi beku -18°C dengan pengemasan
+                  thermal untuk menjaga kualitas.
+                </p>
+              </article>
+              <article>
+                <span className="landing-feature-icon">
+                  <ShieldIcon size={22} />
+                </span>
+                <h3>Pemasok terpilih</h3>
+                <p>
+                  Kami bekerja sama dengan pemasok terpilih. Informasi sertifikasi dan izin
+                  edar produk dapat ditanyakan langsung kepada tim kami.
+                </p>
+              </article>
+              <article>
+                <span className="landing-feature-icon">
+                  <WalletIcon size={22} />
+                </span>
+                <h3>Harga grosir transparan</h3>
+                <p>
+                  Daftar harga grosir yang jelas, perhitungan PPN mengikuti pengaturan
+                  invoice, dan rincian biaya yang mudah dipahami.
+                </p>
+              </article>
+              <article>
+                <span className="landing-feature-icon">
+                  <UsersIcon size={22} />
+                </span>
+                <h3>Portal mitra mandiri</h3>
+                <p>
+                  Pesan ulang cepat, pantau status pengiriman, dan kelola profil usaha dalam
+                  satu akun.
+                </p>
+              </article>
+            </div>
+          </div>
+        </section>
+
+        <section className="landing-section landing-section-alt" id="faq">
+          <div className="landing-container landing-faq-grid">
+            <div>
+              <p className="landing-eyebrow">FAQ</p>
+              <h2>Pertanyaan yang sering diajukan</h2>
+              <p className="landing-lead">
+                Belum menemukan jawabannya? Tim kami siap membantu melalui WhatsApp setiap
+                hari pukul 08.00–19.00 WIB.
+              </p>
+              <a
+                href={whatsappUrl()}
+                target="_blank"
+                rel="noreferrer"
+                className="btn btn-primary"
+              >
+                <PhoneIcon size={18} />
+                Tanya Tim Ecco Frozen Food
+              </a>
+            </div>
+            <div className="landing-faq-list">
+              {FAQ.map((item) => (
+                <details key={item.q}>
+                  <summary>{item.q}</summary>
+                  <p>{item.a}</p>
+                </details>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        <section className="landing-cta-band" id="kontak">
+          <div className="landing-container landing-cta-band-inner">
+            <div>
+              <h2>Siap menjadi mitra Ecco Frozen Food?</h2>
+              <p>
+                Daftar gratis, lalu dapatkan akses katalog dan portal pemesanan mitra dalam
+                hitungan menit.
+              </p>
+            </div>
+            <div className="landing-cta">
+              <Link href="/login?mode=register" className="btn btn-primary btn-lg">
+                Daftar Mitra Sekarang
+              </Link>
+              <a href={whatsappUrl()} className="btn btn-light btn-lg">
+                <PhoneIcon size={18} />
+                WhatsApp
+              </a>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <footer className="landing-footer">
+        <div className="landing-container landing-footer-grid">
+          <div>
+            <div className="landing-brand">
+              <span className="brand-mark">
+                <SnowflakeIcon size={20} />
+              </span>
+              <span>
+                <strong>{BUSINESS.brandName}</strong>
+                <small>{BUSINESS.tagline}</small>
+              </span>
+            </div>
+            <p className="landing-footer-text">
+              Distributor frozen food untuk kebutuhan HoReCa, katering, retail, dan industri.
+              Pengiriman {BUSINESS.shippingArea} melalui {BUSINESS.shippingMethod}.
             </p>
           </div>
-        </article>
-      </section>
-
-      <p className="page-footnote">
-        Data terakhir diperbarui pada {formatDate(new Date().toISOString())} · Ecco CRM v2.0
-      </p>
-
-      <CustomerFormModal
-        open={formOpen}
-        initial={editing}
-        onClose={() => setFormOpen(false)}
-        onSaved={(name, isEdit) => {
-          setFormOpen(false);
-          toast(
-            isEdit
-              ? `Data pelanggan "${name}" berhasil diperbarui.`
-              : `Pelanggan "${name}" berhasil ditambahkan.`,
-          );
-        }}
-      />
-
-      <CustomerDetailModal
-        customer={viewingCustomer}
-        onClose={() => setViewing(null)}
-        onEdit={(c) => {
-          setEditing(c);
-          setFormOpen(true);
-        }}
-      />
-    </AppShell>
+          <div>
+            <h3>Produk</h3>
+            <ul>
+              <li>
+                <a href="#produk">Katalog grosir</a>
+              </li>
+              <li>
+                <Link href="/login">Portal mitra</Link>
+              </li>
+              <li>
+                <a href="#faq">MOQ &amp; pengiriman</a>
+              </li>
+            </ul>
+          </div>
+          <div>
+            <h3>Perusahaan</h3>
+            <ul>
+              <li>
+                <Link href="/about">Tentang Kami</Link>
+              </li>
+              <li>
+                <Link href="/privacy">Kebijakan Privasi</Link>
+              </li>
+              <li>
+                <Link href="/terms">Syarat &amp; Ketentuan</Link>
+              </li>
+            </ul>
+          </div>
+          <div>
+            <h3>Kontak</h3>
+            <ul>
+              <li>
+                <a href={whatsappUrl()} target="_blank" rel="noreferrer">
+                  <PhoneIcon size={15} /> WhatsApp {BUSINESS.whatsappDisplay}
+                </a>
+              </li>
+              <li>
+                <a href={PHONE_URL}>
+                  <PhoneIcon size={15} /> {BUSINESS.phone}
+                </a>
+              </li>
+              <li>
+                <span>
+                  <MapPinIcon size={15} /> {BUSINESS.address}
+                </span>
+              </li>
+              <li>
+                <span>
+                  <ClockIcon size={15} /> {BUSINESS.hours}
+                </span>
+              </li>
+            </ul>
+          </div>
+        </div>
+        <div className="landing-container landing-footer-bottom">
+          <p>© {new Date().getFullYear()} {BUSINESS.brandName}. Seluruh hak cipta dilindungi.</p>
+          <div>
+            <Link href="/privacy">Privasi</Link>
+            <Link href="/terms">Ketentuan</Link>
+            <Link href="/login">Masuk</Link>
+          </div>
+        </div>
+      </footer>
+    </div>
   );
 }

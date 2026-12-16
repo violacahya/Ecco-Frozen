@@ -4,6 +4,7 @@ import Link from "next/link";
 import { AppShell } from "@/components/app-shell";
 import { useApp } from "@/lib/app-context";
 import { formatIDR } from "@/lib/utils";
+import { BUSINESS } from "@/lib/business";
 import {
   CartIcon,
   ChevronRightIcon,
@@ -234,12 +235,19 @@ export default function CartPage() {
             >
               <div style={{ display: "flex", alignItems: "center", gap: "8px", fontWeight: 700, marginBottom: "6px" }}>
                 <TruckIcon size={18} />
-                Ketentuan Pengiriman Ecco Frozen
+                Ketentuan Pengiriman {BUSINESS.brandName}
               </div>
               <ul style={{ margin: "6px 0 0", paddingLeft: "18px", lineHeight: 1.5 }}>
-                <li>Pengiriman online hanya berlaku untuk area <strong>Kota Semarang</strong>.</li>
-                <li>Dikirim via <strong>GoSend Instant Cold-Pack</strong> bersuhu -18°C.</li>
-                <li>Metode pembayaran transfer bank (BCA / Mandiri).</li>
+                <li>
+                  Pengiriman online hanya berlaku untuk area <strong>{BUSINESS.shippingArea}</strong>.
+                </li>
+                <li>
+                  Dikirim via <strong>{BUSINESS.shippingMethod}</strong> dengan pengemasan thermal
+                  bersuhu -18°C.
+                </li>
+                <li>
+                  Metode pembayaran transfer bank {BUSINESS.bank.name} a.n. {BUSINESS.bank.holder}.
+                </li>
               </ul>
             </div>
           </div>

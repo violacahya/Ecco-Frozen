@@ -5,6 +5,7 @@ import Link from "next/link";
 import { AppShell } from "@/components/app-shell";
 import { useToast } from "@/components/toast";
 import { useApp } from "@/lib/app-context";
+import { BUSINESS, whatsappUrl } from "@/lib/business";
 import {
   BuildingIcon,
   CheckIcon,
@@ -36,7 +37,7 @@ export default function PortalProfilePage() {
     setSubmittingTicket(true);
     setTimeout(() => {
       setSubmittingTicket(false);
-      toast("Pesan bantuan Anda telah dikirim ke Tim Layanan Pelanggan Ecco Frozen Food.", "success");
+      toast(`Pesan bantuan Anda telah dikirim ke Tim Layanan Pelanggan ${BUSINESS.brandName}.`, "success");
       setTicketSubject("");
       setTicketMessage("");
     }, 600);
@@ -76,7 +77,9 @@ export default function PortalProfilePage() {
               </div>
               <div style={{ display: "flex", justifyContent: "space-between" }}>
                 <span style={{ color: "var(--text-muted)" }}>Wilayah Pengiriman</span>
-                <span style={{ color: "var(--accent)", fontWeight: 600 }}>Kota Semarang (GoSend Instant)</span>
+                <span style={{ color: "var(--accent)", fontWeight: 600 }}>
+                  {BUSINESS.shippingArea} ({BUSINESS.shippingMethod})
+                </span>
               </div>
             </div>
           </div>
@@ -98,10 +101,10 @@ export default function PortalProfilePage() {
             </div>
             <ul style={{ margin: 0, paddingLeft: "1.25rem", fontSize: "0.85rem", lineHeight: 1.6, color: "var(--text-secondary)" }}>
               <li>
-                <strong>Suhu Penyimpanan:</strong> Seluruh produk beku Ecco Frozen Food wajib disimpan di dalam freezer bersuhu minimal <code>-18°C</code>.
+                <strong>Suhu Penyimpanan:</strong> Seluruh produk beku {BUSINESS.brandName} wajib disimpan di dalam freezer bersuhu minimal <code>-18°C</code>.
               </li>
               <li>
-                <strong>Pengiriman GoSend:</strong> Dikemas dengan thermal insulated cold-pack untuk menjaga suhu tetap stabil selama perjalanan di Kota Semarang.
+                <strong>Pengiriman GoSend Instant:</strong> Dikemas dengan thermal insulated cold-pack agar suhu tetap stabil selama perjalanan di Kota Semarang.
               </li>
               <li>
                 <strong>Saat Pesanan Tiba:</strong> Harap langsung masukkan produk ke freezer sebelum kemasan dibuka untuk menjaga kesegaran daging dan protein.
@@ -121,7 +124,9 @@ export default function PortalProfilePage() {
 
             <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
               <a
-                href="https://wa.me/6281234567890?text=Halo%20Admin%20Ecco%20Frozen%20Food,%20saya%20butuh%20bantuan"
+                href={whatsappUrl(
+                  "Halo Admin Ecco Frozen Food, saya butuh bantuan",
+                )}
                 target="_blank"
                 rel="noreferrer"
                 className="button button-outline"
@@ -129,8 +134,10 @@ export default function PortalProfilePage() {
               >
                 <PhoneIcon size={18} />
                 <div style={{ textAlign: "left" }}>
-                  <div style={{ fontWeight: 600, fontSize: "0.9rem" }}>WhatsApp Hotline</div>
-                  <small style={{ color: "var(--text-muted)" }}>0812-3456-7890 (Respon Cepat)</small>
+                  <div style={{ fontWeight: 600, fontSize: "0.9rem" }}>WhatsApp Admin / Sales</div>
+                  <small style={{ color: "var(--text-muted)" }}>
+                    {BUSINESS.whatsappDisplay} (Respon Cepat)
+                  </small>
                 </div>
               </a>
 
@@ -146,8 +153,9 @@ export default function PortalProfilePage() {
               >
                 <MapPinIcon size={18} style={{ color: "var(--accent)" }} />
                 <div style={{ fontSize: "0.85rem" }}>
-                  <div style={{ fontWeight: 600 }}>Cold Storage Hub Semarang</div>
-                  <div style={{ color: "var(--text-muted)" }}>Jl. Gajahmada / Simpang Lima, Semarang, Jawa Tengah</div>
+                  <div style={{ fontWeight: 600 }}>Kantor &amp; Cold Storage</div>
+                  <div style={{ color: "var(--text-muted)" }}>{BUSINESS.address}</div>
+                  <div style={{ color: "var(--text-muted)" }}>{BUSINESS.hours}</div>
                 </div>
               </div>
             </div>

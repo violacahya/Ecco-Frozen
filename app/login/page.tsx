@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useApp } from "@/lib/app-context";
 import {
@@ -53,6 +54,7 @@ export default function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [remember, setRemember] = useState(false);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
@@ -68,10 +70,17 @@ export default function LoginPage() {
       if (currentUser.role === "customer") {
         router.replace("/catalog");
       } else {
-        router.replace("/");
+        router.replace("/dashboard");
       }
     }
   }, [ready, currentUser, router]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("mode") === "register") {
+      setMode("register");
+    }
+  }, []);
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -89,8 +98,8 @@ export default function LoginPage() {
         setError("Email wajib diisi.");
         return;
       }
-      if (regPassword.length < 6) {
-        setError("Kata sandi minimal 6 karakter.");
+      if (regPassword.length < 8) {
+        setError("Kata sandi minimal 8 karakter dan harus memuat huruf serta angka.");
         return;
       }
       setSubmitting(true);
@@ -102,7 +111,7 @@ export default function LoginPage() {
         address: regAddress,
       });
       if (res.ok) {
-        router.push("/catalog");
+        router.push("/dashboard");
       } else {
         setError(res.error || "Gagal mendaftar.");
         setSubmitting(false);
@@ -115,19 +124,13 @@ export default function LoginPage() {
       return;
     }
     setSubmitting(true);
-    const result = login(email, password);
+    const result = login(email, password, remember);
     if (result.ok) {
-      router.push("/");
+      router.push("/dashboard");
     } else {
       setError(result.error ?? "Gagal masuk. Silakan coba lagi.");
       setSubmitting(false);
     }
-  };
-
-  const fillDemo = (account: (typeof DEMO_ACCOUNTS)[number]) => {
-    setEmail(account.email);
-    setPassword(account.password);
-    setError("");
   };
 
   const instantDemo = (account: (typeof DEMO_ACCOUNTS)[number]) => {
@@ -135,9 +138,9 @@ export default function LoginPage() {
     setPassword(account.password);
     setError("");
     setSubmitting(true);
-    const result = login(account.email, account.password);
+    const result = login(account.email, account.password, false);
     if (result.ok) {
-      router.push("/");
+      router.push("/dashboard");
     } else {
       setError(result.error ?? "Gagal masuk dengan akun demo.");
       setSubmitting(false);
@@ -153,7 +156,7 @@ export default function LoginPage() {
               <SnowflakeIcon size={26} />
             </span>
             <div>
-              <strong>Ecco CRM</strong>
+              <strong>Ecco Frozen Food</strong>
               <small>Frozen Food Division</small>
             </div>
           </div>
@@ -212,7 +215,7 @@ export default function LoginPage() {
                 <strong>Suhu stabil -18°C · +18% repeat order</strong>
               </div>
             </div>
-            <p>© {new Date().getFullYear()} Ecco CRM · Frozen Food B2B & Portal Pelanggan</p>
+            <p>© {new Date().getFullYear()} Ecco Frozen Food · Frozen Food B2B & Portal Pelanggan</p>
           </div>
         </div>
       </section>
@@ -222,7 +225,7 @@ export default function LoginPage() {
           <div className="login-heading">
             <span className="login-mobile-brand">
               <SnowflakeIcon size={18} />
-              Ecco CRM
+              Ecco Frozen Food
             </span>
             <h2>{mode === "login" ? "Masuk ke Akun Anda" : "Pendaftaran Pelanggan"}</h2>
             <p>
@@ -324,7 +327,7 @@ export default function LoginPage() {
                 </div>
 
                 <div className="field">
-                  <label htmlFor="reg-pass">Kata Sandi (min. 6 karakter)</label>
+                  <label htmlFor="reg-pass">Kata Sandi (min. 8 karakter, huruf & angka)</label>
                   <div className="input-icon-wrap">
                     <ShieldIcon size={17} />
                     <input
@@ -406,6 +409,20 @@ export default function LoginPage() {
                     </button>
                   </div>
                 </div>
+
+                <div className="login-form-row">
+                  <label className="checkbox-row">
+                    <input
+                      type="checkbox"
+                      checked={remember}
+                      onChange={(event) => setRemember(event.target.checked)}
+                    />
+                    <span>Ingat saya di perangkat ini</span>
+                  </label>
+                  <Link href="/forgot-password" className="text-link">
+                    Lupa kata sandi?
+                  </Link>
+                </div>
               </>
             )}
 
@@ -426,63 +443,58 @@ export default function LoginPage() {
             </button>
           </form>
 
-          <div className="login-divider">
-            <span>Akun demo untuk pengujian</span>
-          </div>
-
-          <div className="demo-accounts">
-            {DEMO_ACCOUNTS.map((account) => {
-              const Icon = account.icon;
-              return (
-                <div
-                  key={account.email}
-                  className={cn(
-                    "demo-account-row",
-                    account.isCustomer && "demo-account-customer",
-                  )}
-                >
-                  <span
+          <details className="demo-disclosure">
+            <summary>Akun demo untuk pengujian</summary>
+            <p className="demo-warning">
+              Aplikasi ini masih berjalan tanpa server. Kredensial demo hanya untuk mencoba
+              peran. Jangan gunakan data pelanggan sungguhan pada mode demo.
+            </p>
+            <div className="demo-accounts">
+              {DEMO_ACCOUNTS.map((account) => {
+                const Icon = account.icon;
+                return (
+                  <div
+                    key={account.email}
                     className={cn(
-                      "demo-icon",
-                      account.isCustomer && "demo-icon-customer",
+                      "demo-account-row",
+                      account.isCustomer && "demo-account-customer",
                     )}
                   >
-                    <Icon size={18} />
-                  </span>
-                  <span className="demo-body">
-                    <strong>
-                      {account.label} <span>· {account.name}</span>
-                    </strong>
-                    <small>{account.description}</small>
-                    <small>
-                      {account.email} · sandi: {account.password}
-                    </small>
-                  </span>
-                  <div className="demo-actions">
-                    <button
-                      type="button"
-                      className="demo-btn-ghost"
-                      onClick={() => fillDemo(account)}
+                    <span
+                      className={cn(
+                        "demo-icon",
+                        account.isCustomer && "demo-icon-customer",
+                      )}
                     >
-                      Isi
-                    </button>
-                    <button
-                      type="button"
-                      className="demo-btn-instant"
-                      onClick={() => instantDemo(account)}
-                    >
-                      Masuk
-                    </button>
+                      <Icon size={18} />
+                    </span>
+                    <span className="demo-body">
+                      <strong>
+                        {account.label} <span>· {account.name}</span>
+                      </strong>
+                      <small>{account.description}</small>
+                    </span>
+                    <div className="demo-actions">
+                      <button
+                        type="button"
+                        className="demo-btn-instant"
+                        onClick={() => instantDemo(account)}
+                      >
+                        Masuk sebagai {account.label}
+                      </button>
+                    </div>
                   </div>
-                </div>
-              );
-            })}
-          </div>
+                );
+              })}
+            </div>
+          </details>
 
           <p className="login-note">
             <ShieldIcon size={14} />
-            Data tersimpan lokal di browser Anda. Anda dapat mencoba mode Admin, Staff, maupun
-            Portal Pelanggan kapan saja.
+            Data tersimpan lokal di browser Anda.{" "}
+            <Link href="/" className="text-link">
+              Kembali ke situs Ecco Frozen Food
+            </Link>
           </p>
         </div>
       </section>

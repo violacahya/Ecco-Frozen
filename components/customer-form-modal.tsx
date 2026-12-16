@@ -177,7 +177,7 @@ export function CustomerFormModal({
           <input
             id="cf-phone"
             type="tel"
-            placeholder="0812-3456-7890"
+            placeholder="081234567890"
             value={form.phone}
             onChange={(e) => setField("phone", e.target.value)}
             className={errors.phone ? "input-error" : ""}

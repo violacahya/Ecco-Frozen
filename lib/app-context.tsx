@@ -6,6 +6,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -19,6 +20,9 @@ import {
 } from "./seed";
 import type {
   ActivityType,
+  AppSettings,
+  AuditAction,
+  AuditLogEntry,
   Customer,
   CustomerActivity,
   CustomerInput,
@@ -35,6 +39,16 @@ import type {
   UserInput,
 } from "./types";
 import { uid } from "./utils";
+import { BUSINESS } from "./business";
+import { CATEGORY_LABEL } from "./types";
+import {
+  buildSessionExpiry,
+  checkPasswordStrength,
+  createRecoveryCode,
+  createSalt,
+  hashPassword,
+  verifyPassword,
+} from "./auth";
 
 import {
   getCategories,
@@ -64,7 +78,42 @@ const KEYS = {
   tickets: "ecco_crm_tickets_v1",
   session: "ecco_crm_session_v1",
   cart: "ecco_cart_v1",
+  settings: "ecco_crm_settings_v2",
+  audit: "ecco_crm_audit_v1",
 };
+
+export const DEFAULT_SETTINGS: AppSettings = {
+  companyName: BUSINESS.brandName,
+  address: BUSINESS.addressLine,
+  city: BUSINESS.city,
+  phone: BUSINESS.phone,
+  whatsapp: BUSINESS.whatsapp,
+  website: "https://eccofrozen.vercel.app",
+  taxEnabled: true,
+  taxPercent: 11,
+  receiptFooter:
+    "Terima kasih telah berbelanja di Ecco Frozen Food. Simpan produk dalam freezer (-18°C) dan simpan struk ini sebagai bukti pembayaran.",
+  bankName: BUSINESS.bank.name,
+  bankAccount: BUSINESS.bank.account,
+  bankHolder: BUSINESS.bank.holder,
+  updatedAt: new Date().toISOString(),
+};
+
+const BACKUP_VERSION = 1;
+const AUDIT_LIMIT = 250;
+
+interface ResetRequest {
+  email: string;
+  code: string;
+  expiresAt: string;
+}
+
+interface BackupPayload {
+  app: string;
+  version: number;
+  exportedAt: string;
+  data: Record<string, unknown>;
+}
 
 function readJSON<T>(key: string, fallback: T): T {
   try {
@@ -84,9 +133,99 @@ function writeJSON(key: string, value: unknown) {
   }
 }
 
+/** Migrasi kata sandi teks polos lama menjadi hash + salt. */
+function migrateUsers(list: User[]): User[] {
+  return list.map((user) => {
+    const next: User = { ...user };
+    delete next.password;
+    if (!next.passwordHash || !next.passwordSalt) {
+      const salt = next.passwordSalt || createSalt();
+      next.passwordSalt = salt;
+      next.passwordHash = hashPassword(user.password || "EccoDemo123", salt);
+      next.passwordUpdatedAt = next.passwordUpdatedAt || new Date().toISOString();
+    }
+    return next;
+  });
+}
+
+function isSessionExpired(session: Session): boolean {
+  const now = Date.now();
+  if (session.expiresAt && new Date(session.expiresAt).getTime() < now) return true;
+  if (session.idleDeadline && new Date(session.idleDeadline).getTime() < now) return true;
+  return false;
+}
+
+function backupSummary(data: Record<string, unknown>): string {
+  const count = (key: string) => (Array.isArray(data[key]) ? (data[key] as unknown[]).length : 0);
+  return `${count("customers")} pelanggan, ${count("orders")} pesanan, ${count("users")} akun`;
+}
+
+/**
+ * Fallback katalog lokal agar mode demo tetap berfungsi tanpa backend.
+ * Dipakai hanya ketika tabel produk Supabase kosong / tidak terjangkau.
+ */
+function localCategoriesFallback(): CategoryRow[] {
+  const stamp = new Date().toISOString();
+  return (Object.keys(CATEGORY_LABEL) as Array<keyof typeof CATEGORY_LABEL>).map((slug) => ({
+    id: slug,
+    name: CATEGORY_LABEL[slug],
+    slug,
+    description: null,
+    icon: null,
+    created_at: stamp,
+  }));
+}
+
+function localProductsFallback(): ProductWithInventory[] {
+  const stamp = new Date().toISOString();
+  return SEED_PRODUCTS.map((product) => ({
+    id: product.id,
+    category_id: product.category,
+    name: product.name,
+    slug: product.id,
+    description: product.description,
+    price: product.price,
+    unit: product.unit,
+    storage_temp: product.storageTemp,
+    image_url: "",
+    is_active: true,
+    created_at: stamp,
+    updated_at: stamp,
+    category: {
+      id: product.category,
+      name: CATEGORY_LABEL[product.category],
+      slug: product.category,
+      description: null,
+      icon: null,
+      created_at: stamp,
+    },
+    inventory: null,
+    stock: product.stock,
+  }));
+}
+
 interface LoginResult {
   ok: boolean;
   error?: string;
+}
+
+interface ActionContext {
+  actorId?: string;
+  actorName?: string;
+}
+
+interface ProfilePatch {
+  name?: string;
+  phone?: string;
+  title?: string;
+}
+
+interface ChangePasswordResult extends LoginResult {
+  warning?: string;
+}
+
+interface BackupResult extends LoginResult {
+  summary?: string;
 }
 
 interface PlaceOrderInput {
@@ -134,8 +273,30 @@ interface AppContextValue {
   refreshDbProducts: () => Promise<void>;
   refreshDbOrders: () => Promise<void>;
   refreshDbCategories: () => Promise<void>;
-  login: (email: string, password: string) => LoginResult;
+  login: (email: string, password: string, remember?: boolean) => LoginResult;
   logout: () => void;
+  touchSession: () => void;
+  sessionExpiresAt: string | null;
+  updateOwnProfile: (patch: ProfilePatch) => LoginResult;
+  changePassword: (
+    currentPassword: string,
+    newPassword: string,
+    confirmPassword: string,
+  ) => ChangePasswordResult;
+  adminResetPassword: (userId: string) => { ok: boolean; temporaryPassword?: string; error?: string };
+  requestPasswordReset: (email: string) => { ok: boolean; code?: string; error?: string };
+  resetPasswordWithCode: (
+    email: string,
+    code: string,
+    newPassword: string,
+    confirmPassword: string,
+  ) => LoginResult;
+  settings: AppSettings;
+  updateSettings: (patch: Partial<AppSettings>) => void;
+  auditLog: AuditLogEntry[];
+  logAudit: (action: AuditAction, detail: string, context?: ActionContext) => void;
+  exportBackup: () => string;
+  importBackup: (raw: string) => BackupResult;
   addCustomer: (input: CustomerInput) => Customer;
   updateCustomer: (id: string, input: CustomerInput) => void;
   updateCustomerStatus: (id: string, status: CustomerStatus) => void;
@@ -172,19 +333,26 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [dbProducts, setDbProducts] = useState<ProductWithInventory[]>([]);
   const [dbCategories, setDbCategories] = useState<CategoryRow[]>([]);
   const [dbOrders, setDbOrders] = useState<OrderWithItems[]>([]);
+  const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
+  const [auditLog, setAuditLog] = useState<AuditLogEntry[]>([]);
+  const [sessionExpiresAt, setSessionExpiresAt] = useState<string | null>(null);
+  const resetRequestRef = useRef<ResetRequest | null>(null);
 
   const refreshDbProducts = useCallback(async () => {
     try {
-      const prods = await getProducts(true);
+      let prods = await getProducts(true);
+      if (prods.length === 0) prods = localProductsFallback();
       setDbProducts(prods);
     } catch (e) {
       console.warn("Error refreshing products:", e);
+      setDbProducts(localProductsFallback());
     }
   }, []);
 
   const refreshDbCategories = useCallback(async () => {
     try {
-      const cats = await getCategories();
+      let cats = await getCategories();
+      if (cats.length === 0) cats = localCategoriesFallback();
       setDbCategories(cats);
     } catch (e) {
       console.warn("Error refreshing categories:", e);
@@ -201,10 +369,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
+    if (!currentUserId) return;
     refreshDbProducts();
     refreshDbCategories();
     refreshDbOrders();
-  }, [refreshDbProducts, refreshDbCategories, refreshDbOrders]);
+  }, [currentUserId, refreshDbProducts, refreshDbCategories, refreshDbOrders]);
 
   useEffect(() => {
     const storedCart = readJSON<CartItem[]>(KEYS.cart, []);
@@ -268,15 +437,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const storedOrders = readJSON<CustomerOrder[] | null>(KEYS.orders, null);
     const storedActivities = readJSON<CustomerActivity[] | null>(KEYS.activities, null);
     const storedTickets = readJSON<SupportTicket[] | null>(KEYS.tickets, null);
-    const session = readJSON<Session | null>(KEYS.session, null);
+    const storedSession = readJSON<Session | null>(KEYS.session, null);
+    const storedSettings = readJSON<AppSettings | null>(KEYS.settings, null);
+    const storedAudit = readJSON<AuditLogEntry[] | null>(KEYS.audit, null);
 
     // Pastikan akun demo pelanggan selalu tersedia meskipun browser sudah pernah menyimpan data versi lama
-    let nextUsers = storedUsers ?? SEED_USERS;
+    let nextUsers = migrateUsers(storedUsers ?? SEED_USERS);
     if (storedUsers && !storedUsers.some((u) => u.id === "usr_customer")) {
       const demoCustomerUser = SEED_USERS.find((u) => u.id === "usr_customer");
       if (demoCustomerUser) {
-        nextUsers = [...storedUsers, demoCustomerUser];
-        writeJSON(KEYS.users, nextUsers);
+        nextUsers = [...nextUsers, ...migrateUsers([demoCustomerUser])];
       }
     }
 
@@ -284,20 +454,32 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const nextOrders = storedOrders ?? SEED_ORDERS;
     const nextActivities = storedActivities ?? SEED_ACTIVITIES;
     const nextTickets = storedTickets ?? SEED_TICKETS;
+    const nextSettings = storedSettings ?? DEFAULT_SETTINGS;
+    const nextAudit = storedAudit ?? [];
 
-    if (!storedUsers) writeJSON(KEYS.users, nextUsers);
+    writeJSON(KEYS.users, nextUsers);
     if (!storedCustomers) writeJSON(KEYS.customers, nextCustomers);
     if (!storedOrders) writeJSON(KEYS.orders, nextOrders);
     if (!storedActivities) writeJSON(KEYS.activities, nextActivities);
     if (!storedTickets) writeJSON(KEYS.tickets, nextTickets);
+    if (!storedSettings) writeJSON(KEYS.settings, nextSettings);
+    if (!storedAudit) writeJSON(KEYS.audit, nextAudit);
 
     setUsers(nextUsers);
     setCustomers(nextCustomers);
     setOrders(nextOrders);
     setActivities(nextActivities);
     setTickets(nextTickets);
-    if (session && nextUsers.some((u) => u.id === session.userId)) {
-      setCurrentUserId(session.userId);
+    setSettings(nextSettings);
+    setAuditLog(nextAudit);
+
+    if (storedSession && nextUsers.some((u) => u.id === storedSession.userId)) {
+      if (isSessionExpired(storedSession)) {
+        window.localStorage.removeItem(KEYS.session);
+      } else {
+        setCurrentUserId(storedSession.userId);
+        setSessionExpiresAt(storedSession.expiresAt ?? null);
+      }
     }
     setReady(true);
   }, []);
@@ -345,27 +527,369 @@ export function AppProvider({ children }: { children: ReactNode }) {
     );
   }, [currentUser, customers]);
 
+  const logAudit = useCallback(
+    (action: AuditAction, detail: string, context?: ActionContext) => {
+      const actorId = context?.actorId ?? currentUser?.id ?? "system";
+      const actorName = context?.actorName ?? currentUser?.name ?? "Sistem";
+      const entry: AuditLogEntry = {
+        id: uid("aud"),
+        action,
+        actorId,
+        actorName,
+        detail,
+        createdAt: new Date().toISOString(),
+      };
+      setAuditLog((prev) => {
+        const next = [entry, ...prev].slice(0, AUDIT_LIMIT);
+        writeJSON(KEYS.audit, next);
+        return next;
+      });
+    },
+    [currentUser],
+  );
+
   const login = useCallback(
-    (email: string, password: string): LoginResult => {
+    (email: string, password: string, remember = false): LoginResult => {
       const normalized = email.trim().toLowerCase();
-      const found = users.find(
-        (u) => u.email.toLowerCase() === normalized && u.password === password,
-      );
-      if (!found) {
+      const found = users.find((u) => u.email.toLowerCase() === normalized);
+      if (
+        !found ||
+        !found.passwordSalt ||
+        !found.passwordHash ||
+        !verifyPassword(password, found.passwordSalt, found.passwordHash)
+      ) {
         return { ok: false, error: "Email atau kata sandi tidak sesuai." };
       }
-      const session: Session = { userId: found.id, loginAt: new Date().toISOString() };
+      const stamp = new Date();
+      const expiry = buildSessionExpiry(remember, stamp.getTime());
+      const session: Session = {
+        userId: found.id,
+        loginAt: stamp.toISOString(),
+        remember,
+        ...expiry,
+      };
       writeJSON(KEYS.session, session);
       setCurrentUserId(found.id);
+      setSessionExpiresAt(session.expiresAt ?? null);
+      logAudit("login", `Masuk sebagai ${found.email}`, {
+        actorId: found.id,
+        actorName: found.name,
+      });
       return { ok: true };
+    },
+    [users, logAudit],
+  );
+
+  const logout = useCallback(() => {
+    if (currentUser) {
+      logAudit("logout", `Keluar dari akun ${currentUser.email}`);
+    }
+    window.localStorage.removeItem(KEYS.session);
+    setCurrentUserId(null);
+    setSessionExpiresAt(null);
+  }, [currentUser, logAudit]);
+
+  const touchSession = useCallback(() => {
+    const session = readJSON<Session | null>(KEYS.session, null);
+    if (!session) return;
+    const now = Date.now();
+    if (isSessionExpired(session)) {
+      window.localStorage.removeItem(KEYS.session);
+      setCurrentUserId(null);
+      setSessionExpiresAt(null);
+      return;
+    }
+    const expiry = buildSessionExpiry(Boolean(session.remember), now);
+    const next: Session = {
+      ...session,
+      lastActiveAt: new Date(now).toISOString(),
+      idleDeadline: expiry.idleDeadline,
+    };
+    writeJSON(KEYS.session, next);
+  }, []);
+
+  // Periksa masa berlaku sesi secara berkala dan perpanjang saat ada aktivitas.
+  useEffect(() => {
+    if (!currentUserId) return;
+    let lastTouch = 0;
+    const check = () => {
+      const session = readJSON<Session | null>(KEYS.session, null);
+      if (!session || isSessionExpired(session)) {
+        window.localStorage.removeItem(KEYS.session);
+        setCurrentUserId(null);
+        setSessionExpiresAt(null);
+      }
+    };
+    const onActivity = () => {
+      const now = Date.now();
+      if (now - lastTouch < 60_000) return;
+      lastTouch = now;
+      touchSession();
+    };
+    const interval = window.setInterval(check, 60_000);
+    window.addEventListener("click", onActivity);
+    window.addEventListener("keydown", onActivity);
+    window.addEventListener("focus", onActivity);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener("click", onActivity);
+      window.removeEventListener("keydown", onActivity);
+      window.removeEventListener("focus", onActivity);
+    };
+  }, [currentUserId, touchSession]);
+
+  const updateOwnProfile = useCallback(
+    (patch: ProfilePatch): LoginResult => {
+      if (!currentUser) return { ok: false, error: "Anda belum masuk." };
+      const nextName = patch.name !== undefined ? patch.name.trim() : currentUser.name;
+      if (!nextName) return { ok: false, error: "Nama tidak boleh kosong." };
+      persistUsers(
+        users.map((u) =>
+          u.id === currentUser.id
+            ? {
+                ...u,
+                name: nextName,
+                phone: patch.phone !== undefined ? patch.phone.trim() : u.phone,
+                title: patch.title !== undefined ? patch.title.trim() : u.title,
+              }
+            : u,
+        ),
+      );
+      if (currentUser.role === "customer" && linkedCustomer) {
+        persistCustomers(
+          customers.map((c) =>
+            c.id === linkedCustomer.id
+              ? {
+                  ...c,
+                  name: nextName,
+                  phone: patch.phone !== undefined ? patch.phone.trim() : c.phone,
+                  updatedAt: new Date().toISOString(),
+                }
+              : c,
+          ),
+        );
+      }
+      logAudit("profile_update", "Memperbarui profil akun");
+      return { ok: true };
+    },
+    [currentUser, users, persistUsers, linkedCustomer, customers, persistCustomers, logAudit],
+  );
+
+  const changePassword = useCallback(
+    (currentPassword: string, newPassword: string, confirmPassword: string): ChangePasswordResult => {
+      if (!currentUser || !currentUser.passwordSalt || !currentUser.passwordHash) {
+        return { ok: false, error: "Anda belum masuk." };
+      }
+      if (!verifyPassword(currentPassword, currentUser.passwordSalt, currentUser.passwordHash)) {
+        return { ok: false, error: "Kata sandi saat ini tidak sesuai." };
+      }
+      if (newPassword !== confirmPassword) {
+        return { ok: false, error: "Konfirmasi kata sandi baru tidak sama." };
+      }
+      if (newPassword === currentPassword) {
+        return { ok: false, error: "Kata sandi baru harus berbeda dari kata sandi lama." };
+      }
+      const strength = checkPasswordStrength(newPassword);
+      if (!strength.ok) return { ok: false, error: strength.message };
+
+      const salt = createSalt();
+      const hash = hashPassword(newPassword, salt);
+      persistUsers(
+        users.map((u) =>
+          u.id === currentUser.id
+            ? {
+                ...u,
+                passwordSalt: salt,
+                passwordHash: hash,
+                passwordUpdatedAt: new Date().toISOString(),
+              }
+            : u,
+        ),
+      );
+      logAudit("password_change", "Mengubah kata sandi akun");
+      return { ok: true, warning: strength.score < 4 ? strength.message : undefined };
+    },
+    [currentUser, users, persistUsers, logAudit],
+  );
+
+  const adminResetPassword = useCallback(
+    (userId: string) => {
+      if (!currentUser || currentUser.role !== "admin") {
+        return { ok: false, error: "Hanya admin yang dapat mereset kata sandi." };
+      }
+      const target = users.find((u) => u.id === userId);
+      if (!target) return { ok: false, error: "Pengguna tidak ditemukan." };
+
+      const temporaryPassword = `Ecco-${createRecoveryCode()}`;
+      const salt = createSalt();
+      persistUsers(
+        users.map((u) =>
+          u.id === userId
+            ? {
+                ...u,
+                passwordSalt: salt,
+                passwordHash: hashPassword(temporaryPassword, salt),
+                passwordUpdatedAt: new Date().toISOString(),
+              }
+            : u,
+        ),
+      );
+      logAudit("password_reset", `Mereset kata sandi ${target.email}`, {
+        actorId: currentUser.id,
+        actorName: currentUser.name,
+      });
+      return { ok: true, temporaryPassword };
+    },
+    [currentUser, users, persistUsers, logAudit],
+  );
+
+  const requestPasswordReset = useCallback(
+    (email: string) => {
+      const normalized = email.trim().toLowerCase();
+      if (!normalized) return { ok: false, error: "Masukkan email akun Anda." };
+      const found = users.find((u) => u.email.toLowerCase() === normalized);
+      if (!found) return { ok: false, error: "Email tidak terdaftar pada sistem ini." };
+      const code = createRecoveryCode();
+      resetRequestRef.current = {
+        email: normalized,
+        code,
+        expiresAt: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+      };
+      return { ok: true, code };
     },
     [users],
   );
 
-  const logout = useCallback(() => {
-    window.localStorage.removeItem(KEYS.session);
-    setCurrentUserId(null);
-  }, []);
+  const resetPasswordWithCode = useCallback(
+    (
+      email: string,
+      code: string,
+      newPassword: string,
+      confirmPassword: string,
+    ): LoginResult => {
+      const normalized = email.trim().toLowerCase();
+      const request = resetRequestRef.current;
+      if (!request || request.email !== normalized) {
+        return { ok: false, error: "Tidak ada permintaan reset untuk email ini." };
+      }
+      if (new Date(request.expiresAt).getTime() < Date.now()) {
+        resetRequestRef.current = null;
+        return { ok: false, error: "Kode reset kedaluwarsa. Minta kode baru." };
+      }
+      if (request.code !== code.trim()) {
+        return { ok: false, error: "Kode reset tidak sesuai." };
+      }
+      if (newPassword !== confirmPassword) {
+        return { ok: false, error: "Konfirmasi kata sandi tidak sama." };
+      }
+      const strength = checkPasswordStrength(newPassword);
+      if (!strength.ok) return { ok: false, error: strength.message };
+
+      const target = users.find((u) => u.email.toLowerCase() === normalized);
+      if (!target) return { ok: false, error: "Email tidak terdaftar." };
+
+      const salt = createSalt();
+      persistUsers(
+        users.map((u) =>
+          u.id === target.id
+            ? {
+                ...u,
+                passwordSalt: salt,
+                passwordHash: hashPassword(newPassword, salt),
+                passwordUpdatedAt: new Date().toISOString(),
+              }
+            : u,
+        ),
+      );
+      resetRequestRef.current = null;
+      logAudit("password_reset", `Reset kata sandi mandiri untuk ${target.email}`, {
+        actorId: target.id,
+        actorName: target.name,
+      });
+      return { ok: true };
+    },
+    [users, persistUsers, logAudit],
+  );
+
+  const updateSettings = useCallback(
+    (patch: Partial<AppSettings>) => {
+      setSettings((prev) => {
+        const next: AppSettings = {
+          ...prev,
+          ...patch,
+          updatedAt: new Date().toISOString(),
+        };
+        writeJSON(KEYS.settings, next);
+        return next;
+      });
+      logAudit("settings_update", "Memperbarui pengaturan perusahaan");
+    },
+    [logAudit],
+  );
+
+  const exportBackup = useCallback(() => {
+    const data: Record<string, unknown> = {};
+    (Object.keys(KEYS) as Array<keyof typeof KEYS>).forEach((name) => {
+      data[name] = readJSON(KEYS[name], null);
+    });
+    const payload: BackupPayload = {
+      app: "ecco-crm",
+      version: BACKUP_VERSION,
+      exportedAt: new Date().toISOString(),
+      data,
+    };
+    logAudit("backup_export", "Mengekspor cadangan data");
+    return JSON.stringify(payload, null, 2);
+  }, [logAudit]);
+
+  const importBackup = useCallback(
+    (raw: string): BackupResult => {
+      let payload: BackupPayload;
+      try {
+        payload = JSON.parse(raw) as BackupPayload;
+      } catch {
+        return { ok: false, error: "File bukan JSON yang valid." };
+      }
+      if (!payload || payload.app !== "ecco-crm" || typeof payload.data !== "object" || !payload.data) {
+        return { ok: false, error: `Format cadangan ${BUSINESS.brandName} tidak dikenali.` };
+      }
+      const data = payload.data as Record<string, unknown>;
+      const list = (key: string) => (Array.isArray(data[key]) ? (data[key] as unknown[]) : null);
+
+      const rawUsers = list("users");
+      const rawCustomers = list("customers");
+      if (!rawUsers || !rawCustomers) {
+        return { ok: false, error: "Cadangan tidak memuat data akun atau pelanggan." };
+      }
+
+      const nextUsers = migrateUsers(rawUsers as User[]);
+      const nextCustomers = rawCustomers as Customer[];
+      const nextOrders = (list("orders") as CustomerOrder[] | null) ?? [];
+      const nextActivities = (list("activities") as CustomerActivity[] | null) ?? [];
+      const nextTickets = (list("tickets") as SupportTicket[] | null) ?? [];
+      const nextCart = (list("cart") as CartItem[] | null) ?? [];
+      const nextSettings = (data.settings as AppSettings | null) ?? DEFAULT_SETTINGS;
+
+      writeJSON(KEYS.users, nextUsers);
+      writeJSON(KEYS.customers, nextCustomers);
+      writeJSON(KEYS.orders, nextOrders);
+      writeJSON(KEYS.activities, nextActivities);
+      writeJSON(KEYS.tickets, nextTickets);
+      writeJSON(KEYS.cart, nextCart);
+      writeJSON(KEYS.settings, nextSettings);
+
+      setUsers(nextUsers);
+      setCustomers(nextCustomers);
+      setOrders(nextOrders);
+      setActivities(nextActivities);
+      setTickets(nextTickets);
+      setCart(nextCart);
+      setSettings(nextSettings);
+      logAudit("backup_import", `Mengimpor cadangan tanggal ${new Date(payload.exportedAt).toLocaleString("id-ID")}`);
+      return { ok: true, summary: backupSummary(data) };
+    },
+    [logAudit],
+  );
 
   const addCustomer = useCallback(
     (input: CustomerInput) => {
@@ -438,16 +962,28 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (users.some((u) => u.email.toLowerCase() === email)) {
         return { ok: false, error: "Email sudah digunakan oleh pengguna lain." };
       }
+      const strength = checkPasswordStrength(input.password);
+      if (!strength.ok) return { ok: false, error: strength.message };
+
+      const salt = createSalt();
       const user: User = {
-        ...input,
-        email,
         id: uid("usr"),
+        name: input.name.trim(),
+        email,
+        role: input.role,
+        title: input.title.trim(),
+        phone: input.phone,
+        customerId: input.customerId,
         createdAt: new Date().toISOString(),
+        passwordSalt: salt,
+        passwordHash: hashPassword(input.password, salt),
+        passwordUpdatedAt: new Date().toISOString(),
       };
       persistUsers([...users, user]);
+      logAudit("user_create", `Menambahkan akun ${email}`);
       return { ok: true };
     },
-    [users, persistUsers],
+    [users, persistUsers, logAudit],
   );
 
   const deleteUser = useCallback(
@@ -456,9 +992,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
         return { ok: false, error: "Anda tidak dapat menghapus akun yang sedang digunakan." };
       }
       persistUsers(users.filter((u) => u.id !== id));
+      logAudit("user_delete", `Menghapus akun ${users.find((u) => u.id === id)?.email ?? id}`);
       return { ok: true };
     },
-    [users, currentUserId, persistUsers],
+    [users, currentUserId, persistUsers, logAudit],
   );
 
   const placeOrder = useCallback(
@@ -508,8 +1045,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       persistOrders(
         orders.map((o) => (o.id === id ? { ...o, status, updatedAt: stamp } : o)),
       );
+      logAudit("order_status", `Mengubah status pesanan ${id} menjadi ${status}`);
     },
-    [orders, persistOrders],
+    [orders, persistOrders, logAudit],
   );
 
   const addActivity = useCallback(
@@ -525,7 +1063,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         type: input.type,
         title: input.title.trim(),
         description: input.description.trim(),
-        authorName: currentUser?.name ?? "Tim Ecco CRM",
+        authorName: currentUser?.name ?? `Tim ${BUSINESS.brandName}`,
         createdAt: new Date().toISOString(),
       };
       persistActivities([activity, ...activities]);
@@ -589,27 +1127,40 @@ export function AppProvider({ children }: { children: ReactNode }) {
           error: "Email sudah terdaftar. Silakan gunakan email lain atau masuk.",
         };
       }
+      const strength = checkPasswordStrength(input.password);
+      if (!strength.ok) return { ok: false, error: strength.message };
+
       const newUserId = uid("usr_cust");
+      const salt = createSalt();
       const newUser: User = {
         id: newUserId,
         name: input.name.trim(),
         email,
-        password: input.password,
         role: "customer",
-        title: "Pelanggan Ecco Frozen",
+        title: `Pelanggan ${BUSINESS.brandName}`,
+        phone: input.phone.trim(),
         createdAt: new Date().toISOString(),
+        passwordSalt: salt,
+        passwordHash: hashPassword(input.password, salt),
+        passwordUpdatedAt: new Date().toISOString(),
       };
       persistUsers([...users, newUser]);
-      const session: Session = { userId: newUserId, loginAt: new Date().toISOString() };
+      const session: Session = {
+        userId: newUserId,
+        loginAt: new Date().toISOString(),
+        remember: false,
+        ...buildSessionExpiry(false),
+      };
       writeJSON(KEYS.session, session);
       setCurrentUserId(newUserId);
+      setSessionExpiresAt(session.expiresAt ?? null);
       return { ok: true };
     },
     [users, persistUsers],
   );
 
   const resetDemoData = useCallback(() => {
-    persistUsers(SEED_USERS);
+    persistUsers(migrateUsers(SEED_USERS));
     persistCustomers(SEED_CUSTOMERS);
     persistOrders(SEED_ORDERS);
     persistActivities(SEED_ACTIVITIES);
@@ -617,7 +1168,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
     persistCart([]);
     window.localStorage.removeItem(KEYS.session);
     setCurrentUserId(null);
-  }, [persistUsers, persistCustomers, persistOrders, persistActivities, persistTickets, persistCart]);
+    setSessionExpiresAt(null);
+    logAudit("data_reset", "Mengatur ulang seluruh data ke kondisi demo");
+  }, [
+    persistUsers,
+    persistCustomers,
+    persistOrders,
+    persistActivities,
+    persistTickets,
+    persistCart,
+    logAudit,
+  ]);
 
   const value: AppContextValue = {
     ready,
@@ -646,6 +1207,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
     refreshDbCategories,
     login,
     logout,
+    touchSession,
+    sessionExpiresAt,
+    updateOwnProfile,
+    changePassword,
+    adminResetPassword,
+    requestPasswordReset,
+    resetPasswordWithCode,
+    settings,
+    updateSettings,
+    auditLog,
+    logAudit,
+    exportBackup,
+    importBackup,
     addCustomer,
     updateCustomer,
     updateCustomerStatus,
