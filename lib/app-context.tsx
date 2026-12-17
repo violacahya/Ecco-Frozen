@@ -52,6 +52,15 @@ import { calcPosTotals } from "./pos-utils";
 import { localDayKey, uid } from "./utils";
 import { BUSINESS } from "./business";
 import { getCategories, getOrders, getProducts } from "./supabase/service";
+import {
+  fetchRemoteAccountSnapshot,
+  isRemoteAuthAvailable,
+  remoteAccountExists,
+  signInRemoteAccount,
+  signOutRemoteAccount,
+  signUpRemoteCustomer,
+  type RemoteAccount,
+} from "./supabase/auth";
 import type {
   CategoryRow,
   OrderWithItems,
@@ -131,6 +140,99 @@ interface LoginResult {
   ok: boolean;
   error?: string;
   user?: User;
+  /** true bila pendaftaran berhasil tetapi perlu verifikasi email dulu. */
+  needsEmailVerification?: boolean;
+}
+
+/**
+ * Gabungkan satu akun remote (Supabase) ke daftar user & customer lokal.
+ * ID lokal yang sudah ada dipertahankan agar relasi pesanan tidak rusak,
+ * sementara data terbaru dari server dipakai.
+ */
+function mergeRemoteAccountInto(
+  users: User[],
+  customers: Customer[],
+  account: RemoteAccount,
+): { users: User[]; customers: Customer[]; user: User } {
+  let nextCustomers = customers;
+  let effectiveCustomerId: string | undefined;
+
+  if (account.customer) {
+    const remoteCustomer = account.customer;
+    const existingCustomer = customers.find(
+      (c) =>
+        c.id === remoteCustomer.id ||
+        (remoteCustomer.email &&
+          c.email.toLowerCase() === remoteCustomer.email.toLowerCase()),
+    );
+    if (existingCustomer) {
+      effectiveCustomerId = existingCustomer.id;
+      nextCustomers = customers.map((c) =>
+        c.id === existingCustomer.id ? { ...c, ...remoteCustomer, id: existingCustomer.id } : c,
+      );
+    } else {
+      effectiveCustomerId = remoteCustomer.id;
+      nextCustomers = [...customers, remoteCustomer];
+    }
+  }
+
+  const remoteUser = account.user;
+  const existingUser = users.find(
+    (u) =>
+      u.id === remoteUser.id ||
+      (remoteUser.email && u.email.toLowerCase() === remoteUser.email.toLowerCase()),
+  );
+  const mergedUser: User = {
+    ...remoteUser,
+    id: existingUser?.id ?? remoteUser.id,
+    password: remoteUser.password || existingUser?.password || "",
+    customerId:
+      remoteUser.role === "customer"
+        ? effectiveCustomerId ?? existingUser?.customerId
+        : undefined,
+  };
+  const nextUsers = existingUser
+    ? users.map((u) => (u.id === existingUser.id ? mergedUser : u))
+    : [...users, mergedUser];
+
+  return { users: nextUsers, customers: nextCustomers, user: mergedUser };
+}
+
+function mergeRemoteUsers(local: User[], remote: User[]): User[] {
+  return remote.reduce<User[]>((list, remoteUser) => {
+    const existing = list.find(
+      (u) =>
+        u.id === remoteUser.id ||
+        (remoteUser.email && u.email.toLowerCase() === remoteUser.email.toLowerCase()),
+    );
+    if (!existing) return [...list, remoteUser];
+    return list.map((u) =>
+      u.id === existing.id
+        ? {
+            ...u,
+            ...remoteUser,
+            id: existing.id,
+            password: u.password || remoteUser.password,
+            customerId: remoteUser.customerId ?? u.customerId,
+          }
+        : u,
+    );
+  }, local);
+}
+
+function mergeRemoteCustomers(local: Customer[], remote: Customer[]): Customer[] {
+  return remote.reduce<Customer[]>((list, remoteCustomer) => {
+    const existing = list.find(
+      (c) =>
+        c.id === remoteCustomer.id ||
+        (remoteCustomer.email &&
+          c.email.toLowerCase() === remoteCustomer.email.toLowerCase()),
+    );
+    if (!existing) return [...list, remoteCustomer];
+    return list.map((c) =>
+      c.id === existing.id ? { ...c, ...remoteCustomer, id: existing.id } : c,
+    );
+  }, local);
 }
 
 /**
@@ -257,14 +359,14 @@ interface AppContextValue {
   isAdmin: boolean;
   isStaff: boolean;
   isCustomer: boolean;
-  login: (email: string, password: string) => LoginResult;
+  login: (email: string, password: string) => Promise<LoginResult>;
   registerCustomer: (input: {
     name: string;
     email: string;
     password: string;
     phone: string;
     address?: string;
-  }) => LoginResult;
+  }) => Promise<LoginResult>;
   logout: () => void;
   addCustomer: (input: CustomerInput) => Customer;
   updateCustomer: (id: string, input: CustomerInput) => void;
@@ -420,6 +522,72 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setCurrentUserId(session.userId);
     }
     setReady(true);
+  }, []);
+
+  /**
+   * Sinkronisasi akun dari Supabase (bila aktif): memuat akun pelanggan yang
+   * terdaftar di perangkat lain & memulihkan sesi Supabase yang masih berlaku.
+   * Tanpa Supabase, aplikasi berjalan dengan mode demo localStorage.
+   */
+  useEffect(() => {
+    if (!isRemoteAuthAvailable()) return;
+    let cancelled = false;
+
+    (async () => {
+      const snapshot = await fetchRemoteAccountSnapshot();
+      if (cancelled || !snapshot) return;
+
+      const localUsers = readJSON<User[]>(KEYS.users, []);
+      const localCustomers = readJSON<Customer[]>(KEYS.customers, []);
+      let nextUsers = mergeRemoteUsers(localUsers, snapshot.users);
+      let nextCustomers = mergeRemoteCustomers(localCustomers, snapshot.customers);
+
+      // Sambungkan kembali customerId akun pelanggan ke data pelanggan yang cocok.
+      nextUsers = nextUsers.map((user) => {
+        if (user.role !== "customer") return user;
+        const match =
+          nextCustomers.find((customer) => customer.id === user.customerId) ??
+          nextCustomers.find(
+            (customer) =>
+              customer.email &&
+              customer.email.toLowerCase() === user.email.toLowerCase(),
+          );
+        return match && match.id !== user.customerId
+          ? { ...user, customerId: match.id }
+          : user;
+      });
+
+      const localSession = readJSON<Session | null>(KEYS.session, null);
+      let restoredUserId: string | null = null;
+      if (snapshot.sessionAccount && !localSession) {
+        const merged = mergeRemoteAccountInto(
+          nextUsers,
+          nextCustomers,
+          snapshot.sessionAccount,
+        );
+        nextUsers = merged.users;
+        nextCustomers = merged.customers;
+        restoredUserId = merged.user.id;
+      }
+
+      writeJSON(KEYS.users, nextUsers);
+      writeJSON(KEYS.customers, nextCustomers);
+      setUsers(nextUsers);
+      setCustomers(nextCustomers);
+
+      if (restoredUserId) {
+        const session: Session = {
+          userId: restoredUserId,
+          loginAt: new Date().toISOString(),
+        };
+        writeJSON(KEYS.session, session);
+        setCurrentUserId(restoredUserId);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const persistUsers = useCallback((next: User[]) => {
@@ -584,30 +752,64 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [currentCustomer, currentUser, customers]);
 
   const login = useCallback(
-    (email: string, password: string): LoginResult => {
+    async (email: string, password: string): Promise<LoginResult> => {
       const normalized = email.trim().toLowerCase();
+
+      // 1) Coba Supabase Auth lebih dulu agar akun yang dibuat di perangkat
+      //    lain tetap bisa masuk (tersimpan di server, bukan localStorage).
+      let remoteError = "";
+      if (isRemoteAuthAvailable()) {
+        const remote = await signInRemoteAccount(normalized, password);
+        if (remote.ok && remote.user) {
+          const merged = mergeRemoteAccountInto(users, customers, {
+            user: remote.user,
+            customer: remote.customer,
+          });
+          persistUsers(merged.users);
+          persistCustomers(merged.customers);
+          const session: Session = {
+            userId: merged.user.id,
+            loginAt: new Date().toISOString(),
+          };
+          writeJSON(KEYS.session, session);
+          setCurrentUserId(merged.user.id);
+          return { ok: true, user: merged.user };
+        }
+        remoteError = remote.error ?? "";
+      }
+
+      // 2) Fallback akun lokal/demo (localStorage) — mis. akun demo bawaan.
       const found = users.find(
-        (u) => u.email.toLowerCase() === normalized && u.password === password,
+        (u) =>
+          u.email.toLowerCase() === normalized &&
+          u.password !== "" &&
+          u.password === password,
       );
       if (!found) {
-        return { ok: false, error: "Email atau kata sandi tidak sesuai." };
+        return {
+          ok: false,
+          error:
+            remoteError && !remoteError.includes("Email atau kata sandi")
+              ? remoteError
+              : "Email atau kata sandi tidak sesuai.",
+        };
       }
       const session: Session = { userId: found.id, loginAt: new Date().toISOString() };
       writeJSON(KEYS.session, session);
       setCurrentUserId(found.id);
       return { ok: true, user: found };
     },
-    [users],
+    [users, customers, persistUsers, persistCustomers],
   );
 
   const registerCustomer = useCallback(
-    (input: {
+    async (input: {
       name: string;
       email: string;
       password: string;
       phone: string;
       address?: string;
-    }): LoginResult => {
+    }): Promise<LoginResult> => {
       const email = input.email.trim().toLowerCase();
       if (users.some((u) => u.email.toLowerCase() === email)) {
         return {
@@ -615,6 +817,49 @@ export function AppProvider({ children }: { children: ReactNode }) {
           error: "Email sudah terdaftar. Silakan gunakan email lain atau masuk.",
         };
       }
+
+      // 1) Bila Supabase aktif, daftarkan akun ke Supabase Auth + simpan profil
+      //    pelanggan di database agar bisa login dari perangkat mana pun.
+      if (isRemoteAuthAvailable()) {
+        if (await remoteAccountExists(email)) {
+          return {
+            ok: false,
+            error: "Email sudah terdaftar. Silakan gunakan email lain atau masuk.",
+          };
+        }
+        const remote = await signUpRemoteCustomer({
+          name: input.name,
+          email,
+          password: input.password,
+          phone: input.phone,
+          address: input.address,
+        });
+        if (!remote.ok) {
+          return {
+            ok: false,
+            error: remote.error || "Gagal mendaftar.",
+            needsEmailVerification: remote.needsEmailVerification,
+          };
+        }
+        if (!remote.user || !remote.customer) {
+          return { ok: false, error: "Pendaftaran gagal: data akun tidak lengkap." };
+        }
+        const merged = mergeRemoteAccountInto(users, customers, {
+          user: remote.user,
+          customer: remote.customer,
+        });
+        persistUsers(merged.users);
+        persistCustomers(merged.customers);
+        const session: Session = {
+          userId: merged.user.id,
+          loginAt: new Date().toISOString(),
+        };
+        writeJSON(KEYS.session, session);
+        setCurrentUserId(merged.user.id);
+        return { ok: true, user: merged.user };
+      }
+
+      // 2) Mode demo tanpa Supabase: akun tersimpan di localStorage perangkat ini.
       const stamp = new Date().toISOString();
       const customer: Customer = {
         id: uid("cst"),
@@ -653,6 +898,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   );
 
   const logout = useCallback(() => {
+    // Hapus sesi Supabase (bila aktif) agar tidak dipulihkan saat aplikasi dibuka lagi.
+    void signOutRemoteAccount();
     window.localStorage.removeItem(KEYS.session);
     setCurrentUserId(null);
   }, []);

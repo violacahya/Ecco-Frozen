@@ -14,7 +14,8 @@ Tema studi kasus: **Ecco Frozen**, mitra bisnis distribusi makanan beku.
 
 | Fitur | Keterangan |
 | --- | --- |
-| **Login multi-user** | Autentikasi email + kata sandi dengan sesi tersimpan di browser. |
+| **Login multi-user** | Autentikasi email + kata sandi. Mode demo memakai localStorage; dengan Supabase aktif, akun pelanggan tersimpan di server sehingga bisa masuk dari perangkat mana pun. |
+| **Pendaftaran pelanggan** | Pelanggan membuat akun di `/login` → akun disimpan sebagai profil + data pelanggan (Supabase Auth + `profiles` + `crm_customers`) saat Supabase aktif, atau di localStorage saat mode demo. |
 | **Hak akses berbasis peran** | `Admin` akses penuh; `Staff` kelola operasional tanpa hapus pelanggan & tanpa menu pengguna; `Pelanggan` hanya portal mitra. |
 | **Portal mitra** | Pelanggan melihat ringkasan kemitraan, data perusahaan, dan riwayat pesanan sendiri. |
 | **Pengajuan pesanan** | Pelanggan mengajukan pesanan pasokan; produk diambil langsung dari katalog Inventaris. |
@@ -142,9 +143,34 @@ ecco-frozen/
 
 ---
 
+## ☁️ Login Lintas Perangkat (Supabase Auth)
+
+Secara bawaan aplikasi berjalan dalam **mode demo** (localStorage) sehingga akun yang dibuat lewat
+form pendaftaran hanya tersimpan di browser perangkat tersebut dan **tidak bisa dipakai di perangkat
+lain**. Untuk akun pelanggan yang tersimpan permanen dan bisa login dari mana saja:
+
+1. Salin `.env.local.example` menjadi `.env.local`, isi `NEXT_PUBLIC_SUPABASE_URL` dan
+   `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, lalu set `NEXT_PUBLIC_ENABLE_SUPABASE=true`.
+2. Jalankan migrasi `supabase/migrations/20261217000000_customer_auth_accounts.sql` di Supabase
+   SQL Editor. Migrasi ini membuat tabel `profiles` dan `crm_customers`, trigger pembuatan profil
+   otomatis saat pendaftaran, serta kebijakan RLS.
+3. Saat Supabase aktif:
+   - **Daftar Pelanggan** di `/login` memakai `supabase.auth.signUp()` (kata sandi di-hash di server),
+     menyimpan profil ke `profiles` dan data pelanggan ke `crm_customers`.
+   - **Masuk** memakai `supabase.auth.signInWithPassword()`, lalu memulihkan sesi Supabase saat
+     aplikasi dibuka kembali. Akun yang dibuat di perangkat A bisa langsung dipakai di perangkat B.
+   - Bila konfirmasi email diaktifkan di Supabase, pengguna diminta verifikasi email lebih dulu;
+     data akun tetap tersimpan dan dilengkapi otomatis saat login pertama.
+   - Akun demo bawaan (`admin@eccocrm.id`, dll.) tetap dapat dipakai lewat fallback localStorage.
+
+> Tanpa Supabase aktif, pesan di halaman login mengingatkan bahwa akun hanya tersimpan di browser
+> perangkat ini.
+
+---
+
 ## 💾 Model Data & Penyimpanan
 
-Data disimpan di `localStorage`:
+Data demo disimpan di `localStorage`:
 
 | Kunci | Isi |
 | --- | --- |
@@ -167,9 +193,9 @@ Data disimpan di `localStorage`:
 
 ### Catatan keamanan
 
-Aplikasi ini ditujukan untuk **demo akademik**. Kata sandi disimpan apa adanya di localStorage dan
-autentikasi berjalan di sisi klien. Untuk produksi, gunakan backend, database, hashing kata sandi
-(bcrypt/argon2), serta sesi berbasis server.
+Aplikasi ini ditujukan untuk **demo akademik**. Pada mode demo, kata sandi disimpan apa adanya di
+localStorage dan autentikasi berjalan di sisi klien. Untuk produksi, aktifkan Supabase Auth (kata
+sandi di-hash di server, RLS aktif) seperti pada bagian **Login Lintas Perangkat** di atas.
 
 ---
 
