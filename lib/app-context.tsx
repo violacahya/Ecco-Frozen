@@ -23,6 +23,7 @@ import type {
   OrderLine,
   OrderStatus,
   PosTransactionInput,
+  RegisterCustomerInput,
   Session,
   StockActionResult,
   StockIssue,
@@ -32,7 +33,7 @@ import type {
   User,
   UserInput,
 } from "./types";
-import { localDayKey, uid } from "./utils";
+import { formatPhoneDisplay, localDayKey, uid } from "./utils";
 
 const KEYS = {
   users: "ecco_crm_users_v1",
@@ -204,7 +205,8 @@ interface AppContextValue {
   isAdmin: boolean;
   isStaff: boolean;
   isCustomer: boolean;
-  login: (email: string, password: string) => LoginResult;
+  login: (email: string, password: string) => Promise<LoginResult>;
+  registerCustomer: (input: RegisterCustomerInput) => Promise<LoginResult>;
   logout: () => void;
   addCustomer: (input: CustomerInput) => Customer;
   updateCustomer: (id: string, input: CustomerInput) => void;
@@ -370,20 +372,108 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [customers, currentUser]);
 
   const login = useCallback(
-    (email: string, password: string): LoginResult => {
+    async (email: string, password: string): Promise<LoginResult> => {
       const normalized = email.trim().toLowerCase();
-      const found = users.find(
-        (u) => u.email.toLowerCase() === normalized && u.password === password,
-      );
+      const found = users.find((u) => u.email.toLowerCase() === normalized);
       if (!found) {
         return { ok: false, error: "Email atau kata sandi tidak sesuai." };
       }
+
+      if (found.password.startsWith("scrypt$")) {
+        try {
+          const response = await fetch("/api/auth/verify", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ password, storedHash: found.password }),
+          });
+          const data = (await response.json()) as { valid?: boolean };
+          if (!response.ok || !data.valid) {
+            return { ok: false, error: "Email atau kata sandi tidak sesuai." };
+          }
+        } catch {
+          return { ok: false, error: "Gagal memverifikasi kata sandi. Silakan coba lagi." };
+        }
+      } else if (found.password !== password) {
+        return { ok: false, error: "Email atau kata sandi tidak sesuai." };
+      }
+
       const session: Session = { userId: found.id, loginAt: new Date().toISOString() };
       writeJSON(KEYS.session, session);
       setCurrentUserId(found.id);
       return { ok: true, user: found };
     },
     [users],
+  );
+
+  const registerCustomer = useCallback(
+    async (input: RegisterCustomerInput): Promise<LoginResult> => {
+      const normalizedEmail = input.email.trim().toLowerCase();
+      if (users.some((u) => u.email.toLowerCase() === normalizedEmail)) {
+        return {
+          ok: false,
+          error: "Email sudah terdaftar. Silakan gunakan email lain atau masuk ke akun Anda.",
+        };
+      }
+
+      try {
+        const response = await fetch("/api/auth/register", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ...input,
+            existingEmails: users.map((u) => u.email),
+          }),
+        });
+        const payload = (await response.json()) as {
+          ok?: boolean;
+          error?: string;
+          data?: {
+            name: string;
+            email: string;
+            phone: string;
+            passwordHash: string;
+          };
+        };
+
+        if (!response.ok || !payload.ok || !payload.data) {
+          return { ok: false, error: payload.error ?? "Pendaftaran gagal. Silakan coba lagi." };
+        }
+
+        const stamp = new Date().toISOString();
+        const customer: Customer = {
+          id: uid("cst"),
+          name: payload.data.name,
+          company: payload.data.name,
+          email: payload.data.email,
+          phone: formatPhoneDisplay(payload.data.phone),
+          city: "-",
+          segment: "retail",
+          status: "aktif",
+          value: 0,
+          notes: "Mendaftar mandiri melalui halaman registrasi portal pelanggan.",
+          createdAt: stamp,
+          updatedAt: stamp,
+        };
+
+        const user: User = {
+          id: uid("usr"),
+          name: payload.data.name,
+          email: payload.data.email,
+          password: payload.data.passwordHash,
+          role: "customer",
+          title: "Pelanggan Portal",
+          customerId: customer.id,
+          createdAt: stamp,
+        };
+
+        persistCustomers([customer, ...customers]);
+        persistUsers([...users, user]);
+        return { ok: true, user };
+      } catch {
+        return { ok: false, error: "Terjadi gangguan jaringan saat mendaftar. Silakan coba lagi." };
+      }
+    },
+    [users, customers, persistCustomers, persistUsers],
   );
 
   const logout = useCallback(() => {
@@ -892,6 +982,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     isStaff: currentUser?.role === "staff",
     isCustomer: currentUser?.role === "customer",
     login,
+    registerCustomer,
     logout,
     addCustomer,
     updateCustomer,
