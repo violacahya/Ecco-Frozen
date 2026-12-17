@@ -3,6 +3,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { useApp } from "@/lib/app-context";
+import { isRemoteAuthAvailable } from "@/lib/supabase/auth";
 import {
   BoxIcon,
   CartIcon,
@@ -73,6 +74,7 @@ export default function LoginPage() {
   const [regEmail, setRegEmail] = useState("");
   const [regPassword, setRegPassword] = useState("");
   const [regAddress, setRegAddress] = useState("");
+  const remoteAuthEnabled = isRemoteAuthAvailable();
 
   useEffect(() => {
     if (ready && currentUser) {
@@ -91,7 +93,7 @@ export default function LoginPage() {
     }
   }, []);
 
-  const handleSubmit = (event: FormEvent) => {
+  const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     setError("");
     if (mode === "register") {
@@ -112,7 +114,7 @@ export default function LoginPage() {
         return;
       }
       setSubmitting(true);
-      const res = registerCustomer({
+      const res = await registerCustomer({
         name: regName,
         phone: regPhone,
         email: regEmail,
@@ -121,6 +123,11 @@ export default function LoginPage() {
       });
       if (res.ok) {
         router.push("/portal");
+      } else if (res.needsEmailVerification) {
+        setError(res.error || "Silakan cek email Anda untuk verifikasi akun.");
+        setMode("login");
+        setEmail(regEmail.trim().toLowerCase());
+        setSubmitting(false);
       } else {
         setError(res.error || "Gagal mendaftar.");
         setSubmitting(false);
@@ -133,7 +140,7 @@ export default function LoginPage() {
       return;
     }
     setSubmitting(true);
-    const result = login(email, password);
+    const result = await login(email, password);
     if (result.ok) {
       router.push(result.user?.role === "customer" ? "/portal" : "/dashboard");
     } else {
@@ -148,12 +155,12 @@ export default function LoginPage() {
     setError("");
   };
 
-  const instantDemo = (account: (typeof DEMO_ACCOUNTS)[number]) => {
+  const instantDemo = async (account: (typeof DEMO_ACCOUNTS)[number]) => {
     setEmail(account.email);
     setPassword(account.password);
     setError("");
     setSubmitting(true);
-    const result = login(account.email, account.password);
+    const result = await login(account.email, account.password);
     if (result.ok) {
       router.push(result.user?.role === "customer" ? "/portal" : "/dashboard");
     } else {
@@ -499,8 +506,9 @@ export default function LoginPage() {
 
           <p className="login-note">
             <ShieldIcon size={14} />
-            Data tersimpan lokal di browser Anda. Anda dapat mencoba mode Admin, Staff, maupun
-            Portal Pelanggan kapan saja.
+            {remoteAuthEnabled
+              ? "Akun Anda tersimpan aman di server sehingga bisa masuk dari perangkat mana pun."
+              : "Mode demo lokal: akun baru hanya tersimpan di browser ini dan tidak bisa dipakai di perangkat lain. Aktifkan Supabase untuk login lintas perangkat."}
           </p>
         </div>
       </section>
