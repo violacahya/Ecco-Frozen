@@ -1,7 +1,13 @@
 export type Role = "admin" | "staff" | "customer";
 export type CustomerStatus = "aktif" | "prospek" | "nonaktif";
 export type CustomerSegment = "distributor" | "retail" | "horeca" | "industri";
-export type OrderStatus = "baru" | "diproses" | "dikirim" | "selesai";
+export type OrderStatus =
+  | "baru"
+  | "menunggu"
+  | "diproses"
+  | "dikirim"
+  | "selesai"
+  | "dibatalkan";
 
 /* ---------- Katalog produk & kasir (POS) ---------- */
 
@@ -140,6 +146,17 @@ export interface CustomerOrder {
   cashPaid?: number;
   change?: number;
   cashierName?: string;
+  /** Metadata tambahan kasir POS (diskon, PPN, void). */
+  subtotal?: number;
+  discountType?: DiscountType;
+  discountValue?: number;
+  discountAmount?: number;
+  taxEnabled?: boolean;
+  taxPercent?: number;
+  taxAmount?: number;
+  voidReason?: string;
+  voidedAt?: string;
+  voidedBy?: string;
 }
 
 export interface PosCartLine {
@@ -156,6 +173,59 @@ export interface PosTransactionInput {
   paymentMethod: PaymentMethod;
   cashPaid?: number;
   change?: number;
+  discountType?: DiscountType;
+  discountValue?: number;
+  taxEnabled?: boolean;
+  taxPercent?: number;
+}
+
+export type DiscountType = "nominal" | "percent";
+
+export interface BankAccount {
+  bank: string;
+  account: string;
+  holder: string;
+}
+
+/** Pengaturan toko untuk kasir POS, rekening transfer, PPN, dan struk. */
+export interface StoreSettings {
+  storeName: string;
+  tagline: string;
+  address: string;
+  city: string;
+  whatsapp: string;
+  bankAccounts: BankAccount[];
+  taxEnabled: boolean;
+  taxPercent: number;
+  receiptFooter: string;
+}
+
+export type ActivityType = "follow_up" | "penawaran" | "pengiriman" | "catatan" | "dukungan";
+export type TicketStatus = "terbuka" | "diproses" | "selesai";
+export type TicketCategory = "pengiriman" | "sampel" | "tagihan" | "produk";
+
+export interface CustomerActivity {
+  id: string;
+  customerId: string;
+  type: ActivityType;
+  title: string;
+  description: string;
+  authorName: string;
+  createdAt: string;
+}
+
+export interface SupportTicket {
+  id: string;
+  customerId: string;
+  customerName: string;
+  company: string;
+  subject: string;
+  category: TicketCategory;
+  status: TicketStatus;
+  message: string;
+  reply?: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 /** Kekurangan stok untuk satu produk yang diminta melebihi stok tersedia. */
@@ -182,6 +252,7 @@ export interface User {
   password: string;
   role: Role;
   title: string;
+  phone?: string;
   /** Untuk peran customer: id data pelanggan yang terhubung dengan akun. */
   customerId?: string;
   createdAt: string;
@@ -194,6 +265,7 @@ export interface Customer {
   email: string;
   phone: string;
   city: string;
+  address?: string;
   segment: CustomerSegment;
   status: CustomerStatus;
   value: number;
@@ -270,9 +342,11 @@ export const ROLE_LABEL: Record<Role, string> = {
 
 export const ORDER_STATUS_LABEL: Record<OrderStatus, string> = {
   baru: "Pesanan Baru",
+  menunggu: "Menunggu Konfirmasi",
   diproses: "Diproses",
   dikirim: "Dikirim",
   selesai: "Selesai",
+  dibatalkan: "Dibatalkan",
 };
 
 export const PRODUCT_CATEGORIES: ProductCategory[] = [
@@ -303,3 +377,32 @@ export const EXPENSE_CATEGORIES: ExpenseCategory[] = [
   "gaji",
   "lainnya",
 ];
+
+
+export const CATEGORY_LABEL: Record<ProductCategory, string> = {
+  Seafood: "Seafood Beku",
+  Daging: "Ayam & Daging",
+  Olahan: "Makanan Olahan",
+  Sayur: "Sayur & Kentang",
+};
+
+export const ACTIVITY_LABEL: Record<ActivityType, string> = {
+  follow_up: "Follow-up",
+  penawaran: "Penawaran Harga",
+  pengiriman: "Pengiriman",
+  catatan: "Catatan Internal",
+  dukungan: "Layanan Pelanggan",
+};
+
+export const TICKET_STATUS_LABEL: Record<TicketStatus, string> = {
+  terbuka: "Menunggu",
+  diproses: "Ditangani",
+  selesai: "Selesai",
+};
+
+export const TICKET_CATEGORY_LABEL: Record<TicketCategory, string> = {
+  pengiriman: "Jadwal Pengiriman",
+  sampel: "Permintaan Sampel",
+  tagihan: "Faktur & Termin",
+  produk: "Kualitas & Produk",
+};

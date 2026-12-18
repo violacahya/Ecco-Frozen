@@ -9,9 +9,21 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { SEED_CUSTOMERS, SEED_EXPENSES, SEED_ORDERS, SEED_PRODUCTS, SEED_SUPPLIERS, SEED_USERS } from "./seed";
+import {
+  DEFAULT_SETTINGS,
+  SEED_ACTIVITIES,
+  SEED_CUSTOMERS,
+  SEED_EXPENSES,
+  SEED_ORDERS,
+  SEED_PRODUCTS,
+  SEED_SUPPLIERS,
+  SEED_TICKETS,
+  SEED_USERS,
+} from "./seed";
 import type {
+  ActivityType,
   Customer,
+  CustomerActivity,
   CustomerInput,
   CustomerOrder,
   CustomerPrice,
@@ -28,12 +40,42 @@ import type {
   StockActionResult,
   StockIssue,
   StockMovement,
+  StoreSettings,
   Supplier,
   SupplierInput,
+  SupportTicket,
+  TicketCategory,
+  TicketStatus,
   User,
   UserInput,
 } from "./types";
+import { calcPosTotals } from "./pos-utils";
 import { formatPhoneDisplay, localDayKey, uid } from "./utils";
+import { BUSINESS } from "./business";
+import { getCategories, getOrders, getProducts } from "./supabase/service";
+import {
+  fetchRemoteAccountSnapshot,
+  isRemoteAuthAvailable,
+  remoteAccountExists,
+  signInRemoteAccount,
+  signOutRemoteAccount,
+  signUpRemoteCustomer,
+  type RemoteAccount,
+} from "./supabase/auth";
+import type {
+  CategoryRow,
+  OrderWithItems,
+  ProductWithInventory,
+} from "./supabase/database.types";
+
+export interface CartItem {
+  productId: string;
+  name: string;
+  unit: string;
+  price: number;
+  imageUrl?: string;
+  quantity: number;
+}
 
 const KEYS = {
   users: "ecco_crm_users_v1",
@@ -47,6 +89,10 @@ const KEYS = {
   customerPrices: "ecco_crm_customer_prices_v1",
   session: "ecco_crm_session_v1",
   demoAccountsMerged: "ecco_crm_demo_accounts_merged_v1",
+  activities: "ecco_crm_activities_v1",
+  tickets: "ecco_crm_tickets_v1",
+  cart: "ecco_cart_v1",
+  settings: "ecco_settings_v2",
 };
 
 function readJSON<T>(key: string, fallback: T): T {
@@ -95,6 +141,99 @@ interface LoginResult {
   ok: boolean;
   error?: string;
   user?: User;
+  /** true bila pendaftaran berhasil tetapi perlu verifikasi email dulu. */
+  needsEmailVerification?: boolean;
+}
+
+/**
+ * Gabungkan satu akun remote (Supabase) ke daftar user & customer lokal.
+ * ID lokal yang sudah ada dipertahankan agar relasi pesanan tidak rusak,
+ * sementara data terbaru dari server dipakai.
+ */
+function mergeRemoteAccountInto(
+  users: User[],
+  customers: Customer[],
+  account: RemoteAccount,
+): { users: User[]; customers: Customer[]; user: User } {
+  let nextCustomers = customers;
+  let effectiveCustomerId: string | undefined;
+
+  if (account.customer) {
+    const remoteCustomer = account.customer;
+    const existingCustomer = customers.find(
+      (c) =>
+        c.id === remoteCustomer.id ||
+        (remoteCustomer.email &&
+          c.email.toLowerCase() === remoteCustomer.email.toLowerCase()),
+    );
+    if (existingCustomer) {
+      effectiveCustomerId = existingCustomer.id;
+      nextCustomers = customers.map((c) =>
+        c.id === existingCustomer.id ? { ...c, ...remoteCustomer, id: existingCustomer.id } : c,
+      );
+    } else {
+      effectiveCustomerId = remoteCustomer.id;
+      nextCustomers = [...customers, remoteCustomer];
+    }
+  }
+
+  const remoteUser = account.user;
+  const existingUser = users.find(
+    (u) =>
+      u.id === remoteUser.id ||
+      (remoteUser.email && u.email.toLowerCase() === remoteUser.email.toLowerCase()),
+  );
+  const mergedUser: User = {
+    ...remoteUser,
+    id: existingUser?.id ?? remoteUser.id,
+    password: remoteUser.password || existingUser?.password || "",
+    customerId:
+      remoteUser.role === "customer"
+        ? effectiveCustomerId ?? existingUser?.customerId
+        : undefined,
+  };
+  const nextUsers = existingUser
+    ? users.map((u) => (u.id === existingUser.id ? mergedUser : u))
+    : [...users, mergedUser];
+
+  return { users: nextUsers, customers: nextCustomers, user: mergedUser };
+}
+
+function mergeRemoteUsers(local: User[], remote: User[]): User[] {
+  return remote.reduce<User[]>((list, remoteUser) => {
+    const existing = list.find(
+      (u) =>
+        u.id === remoteUser.id ||
+        (remoteUser.email && u.email.toLowerCase() === remoteUser.email.toLowerCase()),
+    );
+    if (!existing) return [...list, remoteUser];
+    return list.map((u) =>
+      u.id === existing.id
+        ? {
+            ...u,
+            ...remoteUser,
+            id: existing.id,
+            password: u.password || remoteUser.password,
+            customerId: remoteUser.customerId ?? u.customerId,
+          }
+        : u,
+    );
+  }, local);
+}
+
+function mergeRemoteCustomers(local: Customer[], remote: Customer[]): Customer[] {
+  return remote.reduce<Customer[]>((list, remoteCustomer) => {
+    const existing = list.find(
+      (c) =>
+        c.id === remoteCustomer.id ||
+        (remoteCustomer.email &&
+          c.email.toLowerCase() === remoteCustomer.email.toLowerCase()),
+    );
+    if (!existing) return [...list, remoteCustomer];
+    return list.map((c) =>
+      c.id === existing.id ? { ...c, ...remoteCustomer, id: existing.id } : c,
+    );
+  }, local);
 }
 
 /**
@@ -200,16 +339,39 @@ interface AppContextValue {
   expenses: ExpenseRecord[];
   suppliers: Supplier[];
   customerPrices: CustomerPrice[];
+  activities: CustomerActivity[];
+  tickets: SupportTicket[];
   currentUser: User | null;
   currentCustomer: Customer | null;
+  linkedCustomer: Customer | null;
+  settings: StoreSettings;
+  updateSettings: (patch: Partial<StoreSettings>) => void;
+  cart: CartItem[];
+  addToCart: (item: CartItem) => void;
+  updateCartQuantity: (productId: string, quantity: number) => void;
+  removeFromCart: (productId: string) => void;
+  clearCart: () => void;
+  dbProducts: ProductWithInventory[];
+  dbCategories: CategoryRow[];
+  dbOrders: OrderWithItems[];
+  refreshDbProducts: () => Promise<void>;
+  refreshDbOrders: () => Promise<void>;
+  refreshDbCategories: () => Promise<void>;
   isAdmin: boolean;
   isStaff: boolean;
   isCustomer: boolean;
   login: (email: string, password: string) => Promise<LoginResult>;
-  registerCustomer: (input: RegisterCustomerInput) => Promise<LoginResult>;
+  registerCustomer: (
+    input: Omit<RegisterCustomerInput, "confirmPassword"> & {
+      confirmPassword?: string;
+      address?: string;
+      autoLogin?: boolean;
+    },
+  ) => Promise<LoginResult>;
   logout: () => void;
   addCustomer: (input: CustomerInput) => Customer;
   updateCustomer: (id: string, input: CustomerInput) => void;
+  updateCustomerStatus: (id: string, status: Customer["status"]) => void;
   deleteCustomer: (id: string) => void;
   /** Harga efektif: harga khusus pelanggan bila ada, jika tidak harga normal. */
   resolvePrice: (product: FrozenProduct, customerId?: string | null) => number;
@@ -222,6 +384,11 @@ interface AppContextValue {
   updateOrderStatus: (id: string, status: OrderStatus) => StockActionResult<Order>;
   deleteOrder: (id: string) => void;
   createPosTransaction: (input: PosTransactionInput) => StockActionResult<CustomerOrder>;
+  voidPosTransaction: (
+    id: string,
+    reason?: string,
+    voidedBy?: string,
+  ) => StockActionResult<CustomerOrder>;
   restockProduct: (
     productId: string,
     quantityAdded: number,
@@ -238,6 +405,18 @@ interface AppContextValue {
   addSupplier: (input: SupplierInput) => Supplier;
   updateSupplier: (id: string, updates: Partial<Supplier>) => void;
   deleteSupplier: (id: string) => void;
+  addActivity: (input: {
+    customerId: string;
+    type: ActivityType;
+    title: string;
+    description: string;
+  }) => void;
+  createTicket: (input: {
+    subject: string;
+    category: TicketCategory;
+    message: string;
+  }) => SupportTicket | null;
+  updateTicketStatus: (id: string, status: TicketStatus, reply?: string) => void;
   addUser: (input: UserInput) => LoginResult;
   deleteUser: (id: string) => LoginResult;
   resetDemoData: () => void;
@@ -256,6 +435,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [expenses, setExpenses] = useState<ExpenseRecord[]>([]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [customerPrices, setCustomerPrices] = useState<CustomerPrice[]>([]);
+  const [activities, setActivities] = useState<CustomerActivity[]>([]);
+  const [tickets, setTickets] = useState<SupportTicket[]>([]);
+  const [cart, setCart] = useState<CartItem[]>([]);
+  const [settings, setSettings] = useState<StoreSettings>(DEFAULT_SETTINGS);
+  const [dbProducts, setDbProducts] = useState<ProductWithInventory[]>([]);
+  const [dbCategories, setDbCategories] = useState<CategoryRow[]>([]);
+  const [dbOrders, setDbOrders] = useState<OrderWithItems[]>([]);
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -268,6 +454,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const storedExpenses = readJSON<ExpenseRecord[] | null>(KEYS.expenses, null);
     const storedSuppliers = readJSON<Supplier[] | null>(KEYS.suppliers, null);
     const storedCustomerPrices = readJSON<CustomerPrice[] | null>(KEYS.customerPrices, null);
+    const storedActivities = readJSON<CustomerActivity[] | null>(KEYS.activities, null);
+    const storedTickets = readJSON<SupportTicket[] | null>(KEYS.tickets, null);
+    const storedCart = readJSON<CartItem[] | null>(KEYS.cart, null);
+    const storedSettings = readJSON<Partial<StoreSettings> | null>(KEYS.settings, null);
     const session = readJSON<Session | null>(KEYS.session, null);
     const demoAccountsMerged = readJSON<boolean>(KEYS.demoAccountsMerged, false);
 
@@ -288,6 +478,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const nextExpenses = storedExpenses ?? SEED_EXPENSES;
     const nextSuppliers = storedSuppliers ?? SEED_SUPPLIERS;
     const nextCustomerPrices = storedCustomerPrices ?? [];
+    const nextActivities = storedActivities ?? SEED_ACTIVITIES;
+    const nextTickets = storedTickets ?? SEED_TICKETS;
+    const nextCart = storedCart ?? [];
+    const nextSettings: StoreSettings = {
+      ...DEFAULT_SETTINGS,
+      ...(storedSettings ?? {}),
+      bankAccounts:
+        storedSettings?.bankAccounts && storedSettings.bankAccounts.length > 0
+          ? storedSettings.bankAccounts
+          : DEFAULT_SETTINGS.bankAccounts,
+    };
 
     if (!storedUsers || nextUsers.length !== storedUsers.length) writeJSON(KEYS.users, nextUsers);
     if (!storedCustomers || nextCustomers.length !== storedCustomers.length) {
@@ -300,6 +501,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (!storedExpenses) writeJSON(KEYS.expenses, nextExpenses);
     if (!storedSuppliers) writeJSON(KEYS.suppliers, nextSuppliers);
     if (!storedCustomerPrices) writeJSON(KEYS.customerPrices, nextCustomerPrices);
+    if (!storedActivities) writeJSON(KEYS.activities, nextActivities);
+    if (!storedTickets) writeJSON(KEYS.tickets, nextTickets);
+    if (!storedCart) writeJSON(KEYS.cart, nextCart);
+    if (!storedSettings) writeJSON(KEYS.settings, nextSettings);
 
     setUsers(nextUsers);
     setCustomers(nextCustomers);
@@ -310,10 +515,80 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setExpenses(nextExpenses);
     setSuppliers(nextSuppliers);
     setCustomerPrices(nextCustomerPrices);
+    setActivities(nextActivities);
+    setTickets(nextTickets);
+    setCart(nextCart);
+    setSettings(nextSettings);
     if (session && nextUsers.some((u) => u.id === session.userId)) {
       setCurrentUserId(session.userId);
     }
     setReady(true);
+  }, []);
+
+  /**
+   * Sinkronisasi akun dari Supabase (bila aktif): memuat akun pelanggan yang
+   * terdaftar di perangkat lain & memulihkan sesi Supabase yang masih berlaku.
+   * Tanpa Supabase, aplikasi berjalan dengan mode demo localStorage.
+   */
+  useEffect(() => {
+    if (!isRemoteAuthAvailable()) return;
+    let cancelled = false;
+
+    (async () => {
+      const snapshot = await fetchRemoteAccountSnapshot();
+      if (cancelled || !snapshot) return;
+
+      const localUsers = readJSON<User[]>(KEYS.users, []);
+      const localCustomers = readJSON<Customer[]>(KEYS.customers, []);
+      let nextUsers = mergeRemoteUsers(localUsers, snapshot.users);
+      let nextCustomers = mergeRemoteCustomers(localCustomers, snapshot.customers);
+
+      // Sambungkan kembali customerId akun pelanggan ke data pelanggan yang cocok.
+      nextUsers = nextUsers.map((user) => {
+        if (user.role !== "customer") return user;
+        const match =
+          nextCustomers.find((customer) => customer.id === user.customerId) ??
+          nextCustomers.find(
+            (customer) =>
+              customer.email &&
+              customer.email.toLowerCase() === user.email.toLowerCase(),
+          );
+        return match && match.id !== user.customerId
+          ? { ...user, customerId: match.id }
+          : user;
+      });
+
+      const localSession = readJSON<Session | null>(KEYS.session, null);
+      let restoredUserId: string | null = null;
+      if (snapshot.sessionAccount && !localSession) {
+        const merged = mergeRemoteAccountInto(
+          nextUsers,
+          nextCustomers,
+          snapshot.sessionAccount,
+        );
+        nextUsers = merged.users;
+        nextCustomers = merged.customers;
+        restoredUserId = merged.user.id;
+      }
+
+      writeJSON(KEYS.users, nextUsers);
+      writeJSON(KEYS.customers, nextCustomers);
+      setUsers(nextUsers);
+      setCustomers(nextCustomers);
+
+      if (restoredUserId) {
+        const session: Session = {
+          userId: restoredUserId,
+          loginAt: new Date().toISOString(),
+        };
+        writeJSON(KEYS.session, session);
+        setCurrentUserId(restoredUserId);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const persistUsers = useCallback((next: User[]) => {
@@ -361,6 +636,102 @@ export function AppProvider({ children }: { children: ReactNode }) {
     writeJSON(KEYS.customerPrices, next);
   }, []);
 
+  const persistActivities = useCallback((next: CustomerActivity[]) => {
+    setActivities(next);
+    writeJSON(KEYS.activities, next);
+  }, []);
+
+  const persistTickets = useCallback((next: SupportTicket[]) => {
+    setTickets(next);
+    writeJSON(KEYS.tickets, next);
+  }, []);
+
+  const persistCart = useCallback((next: CartItem[]) => {
+    setCart(next);
+    writeJSON(KEYS.cart, next);
+  }, []);
+
+  const updateSettings = useCallback((patch: Partial<StoreSettings>) => {
+    setSettings((prev) => {
+      const next = { ...prev, ...patch };
+      writeJSON(KEYS.settings, next);
+      return next;
+    });
+  }, []);
+
+  const refreshDbProducts = useCallback(async () => {
+    try {
+      setDbProducts(await getProducts(true));
+    } catch (e) {
+      console.warn("Error refreshing products:", e);
+    }
+  }, []);
+
+  const refreshDbCategories = useCallback(async () => {
+    try {
+      setDbCategories(await getCategories());
+    } catch (e) {
+      console.warn("Error refreshing categories:", e);
+    }
+  }, []);
+
+  const refreshDbOrders = useCallback(async () => {
+    try {
+      setDbOrders(await getOrders());
+    } catch (e) {
+      console.warn("Error refreshing orders:", e);
+    }
+  }, []);
+
+  useEffect(() => {
+    refreshDbProducts();
+    refreshDbCategories();
+    refreshDbOrders();
+  }, [refreshDbProducts, refreshDbCategories, refreshDbOrders]);
+
+  const addToCart = useCallback((item: CartItem) => {
+    setCart((prev) => {
+      const existingIndex = prev.findIndex((i) => i.productId === item.productId);
+      let next: CartItem[];
+      if (existingIndex > -1) {
+        next = [...prev];
+        next[existingIndex] = {
+          ...next[existingIndex],
+          quantity: next[existingIndex].quantity + item.quantity,
+        };
+      } else {
+        next = [...prev, item];
+      }
+      writeJSON(KEYS.cart, next);
+      return next;
+    });
+  }, []);
+
+  const updateCartQuantity = useCallback((productId: string, quantity: number) => {
+    setCart((prev) => {
+      let next: CartItem[];
+      if (quantity <= 0) {
+        next = prev.filter((i) => i.productId !== productId);
+      } else {
+        next = prev.map((i) => (i.productId === productId ? { ...i, quantity } : i));
+      }
+      writeJSON(KEYS.cart, next);
+      return next;
+    });
+  }, []);
+
+  const removeFromCart = useCallback((productId: string) => {
+    setCart((prev) => {
+      const next = prev.filter((i) => i.productId !== productId);
+      writeJSON(KEYS.cart, next);
+      return next;
+    });
+  }, []);
+
+  const clearCart = useCallback(() => {
+    persistCart([]);
+  }, [persistCart]);
+
   const currentUser = useMemo(
     () => users.find((u) => u.id === currentUserId) ?? null,
     [users, currentUserId],
@@ -371,12 +742,55 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return customers.find((c) => c.id === currentUser.customerId) ?? null;
   }, [customers, currentUser]);
 
+  const linkedCustomer = useMemo(() => {
+    if (!currentUser || currentUser.role !== "customer") return null;
+    if (currentCustomer) return currentCustomer;
+    return (
+      customers.find(
+        (c) => c.email.toLowerCase() === currentUser.email.toLowerCase(),
+      ) ?? null
+    );
+  }, [currentCustomer, currentUser, customers]);
+
   const login = useCallback(
     async (email: string, password: string): Promise<LoginResult> => {
       const normalized = email.trim().toLowerCase();
-      const found = users.find((u) => u.email.toLowerCase() === normalized);
+
+      // 1) Coba Supabase Auth lebih dulu agar akun yang dibuat di perangkat
+      //    lain tetap bisa masuk (tersimpan di server, bukan localStorage).
+      let remoteError = "";
+      if (isRemoteAuthAvailable()) {
+        const remote = await signInRemoteAccount(normalized, password);
+        if (remote.ok && remote.user) {
+          const merged = mergeRemoteAccountInto(users, customers, {
+            user: remote.user,
+            customer: remote.customer,
+          });
+          persistUsers(merged.users);
+          persistCustomers(merged.customers);
+          const session: Session = {
+            userId: merged.user.id,
+            loginAt: new Date().toISOString(),
+          };
+          writeJSON(KEYS.session, session);
+          setCurrentUserId(merged.user.id);
+          return { ok: true, user: merged.user };
+        }
+        remoteError = remote.error ?? "";
+      }
+
+      // 2) Fallback akun lokal (localStorage), mendukung hash `scrypt$` maupun akun bawaan.
+      const found = users.find(
+        (u) => u.email.toLowerCase() === normalized && u.password !== "",
+      );
       if (!found) {
-        return { ok: false, error: "Email atau kata sandi tidak sesuai." };
+        return {
+          ok: false,
+          error:
+            remoteError && !remoteError.includes("Email atau kata sandi")
+              ? remoteError
+              : "Email atau kata sandi tidak sesuai.",
+        };
       }
 
       if (found.password.startsWith("scrypt$")) {
@@ -402,25 +816,83 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setCurrentUserId(found.id);
       return { ok: true, user: found };
     },
-    [users],
+    [users, customers, persistUsers, persistCustomers],
   );
 
   const registerCustomer = useCallback(
-    async (input: RegisterCustomerInput): Promise<LoginResult> => {
-      const normalizedEmail = input.email.trim().toLowerCase();
-      if (users.some((u) => u.email.toLowerCase() === normalizedEmail)) {
+    async (
+      input: Omit<RegisterCustomerInput, "confirmPassword"> & {
+        confirmPassword?: string;
+        address?: string;
+        autoLogin?: boolean;
+      },
+    ): Promise<LoginResult> => {
+      const email = input.email.trim().toLowerCase();
+      if (users.some((u) => u.email.toLowerCase() === email)) {
         return {
           ok: false,
-          error: "Email sudah terdaftar. Silakan gunakan email lain atau masuk ke akun Anda.",
+          error: "Email sudah terdaftar. Silakan gunakan email lain atau masuk.",
         };
       }
 
+      // 1) Bila Supabase aktif, daftarkan akun ke Supabase Auth + simpan profil
+      //    pelanggan di database agar bisa login dari perangkat mana pun.
+      if (isRemoteAuthAvailable()) {
+        if (await remoteAccountExists(email)) {
+          return {
+            ok: false,
+            error: "Email sudah terdaftar. Silakan gunakan email lain atau masuk.",
+          };
+        }
+        const remote = await signUpRemoteCustomer({
+          name: input.name,
+          email,
+          password: input.password,
+          phone: input.phone,
+          address: input.address,
+        });
+        if (!remote.ok) {
+          return {
+            ok: false,
+            error: remote.error || "Gagal mendaftar.",
+            needsEmailVerification: remote.needsEmailVerification,
+          };
+        }
+        if (!remote.user || !remote.customer) {
+          return { ok: false, error: "Pendaftaran gagal: data akun tidak lengkap." };
+        }
+        const merged = mergeRemoteAccountInto(users, customers, {
+          user: remote.user,
+          customer: remote.customer,
+        });
+        persistUsers(merged.users);
+        persistCustomers(merged.customers);
+
+        if (input.autoLogin === false) {
+          await signOutRemoteAccount();
+          return { ok: true, user: merged.user };
+        }
+
+        const session: Session = {
+          userId: merged.user.id,
+          loginAt: new Date().toISOString(),
+        };
+        writeJSON(KEYS.session, session);
+        setCurrentUserId(merged.user.id);
+        return { ok: true, user: merged.user };
+      }
+
+      // 2) Mode lokal tanpa Supabase: validasi & hash kata sandi via /api/auth/register.
       try {
         const response = await fetch("/api/auth/register", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            ...input,
+            name: input.name,
+            email,
+            phone: input.phone,
+            password: input.password,
+            confirmPassword: input.confirmPassword ?? input.password,
             existingEmails: users.map((u) => u.email),
           }),
         });
@@ -436,39 +908,45 @@ export function AppProvider({ children }: { children: ReactNode }) {
         };
 
         if (!response.ok || !payload.ok || !payload.data) {
-          return { ok: false, error: payload.error ?? "Pendaftaran gagal. Silakan coba lagi." };
+          return { ok: false, error: payload.error ?? "Gagal mendaftar." };
         }
 
         const stamp = new Date().toISOString();
         const customer: Customer = {
           id: uid("cst"),
           name: payload.data.name,
-          company: payload.data.name,
+          company: `Pelanggan ${BUSINESS.brandName}`,
           email: payload.data.email,
           phone: formatPhoneDisplay(payload.data.phone),
-          city: "-",
+          city: "Kota Semarang",
+          address: input.address?.trim() || undefined,
           segment: "retail",
           status: "aktif",
           value: 0,
-          notes: "Mendaftar mandiri melalui halaman registrasi portal pelanggan.",
+          notes: "Terdaftar melalui form pendaftaran pelanggan.",
           createdAt: stamp,
           updatedAt: stamp,
         };
-
-        const user: User = {
-          id: uid("usr"),
-          name: payload.data.name,
+        const newUser: User = {
+          id: uid("usr_cust"),
+          name: customer.name,
           email: payload.data.email,
           password: payload.data.passwordHash,
           role: "customer",
-          title: "Pelanggan Portal",
+          title: `Pelanggan ${BUSINESS.brandName}`,
+          phone: customer.phone,
           customerId: customer.id,
           createdAt: stamp,
         };
-
         persistCustomers([customer, ...customers]);
-        persistUsers([...users, user]);
-        return { ok: true, user };
+        persistUsers([...users, newUser]);
+
+        if (input.autoLogin !== false) {
+          const session: Session = { userId: newUser.id, loginAt: stamp };
+          writeJSON(KEYS.session, session);
+          setCurrentUserId(newUser.id);
+        }
+        return { ok: true, user: newUser };
       } catch {
         return { ok: false, error: "Terjadi gangguan jaringan saat mendaftar. Silakan coba lagi." };
       }
@@ -477,6 +955,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   );
 
   const logout = useCallback(() => {
+    // Hapus sesi Supabase (bila aktif) agar tidak dipulihkan saat aplikasi dibuka lagi.
+    void signOutRemoteAccount();
     window.localStorage.removeItem(KEYS.session);
     setCurrentUserId(null);
   }, []);
@@ -501,6 +981,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
       persistCustomers(
         customers.map((c) =>
           c.id === id ? { ...c, ...input, updatedAt: new Date().toISOString() } : c,
+        ),
+      );
+    },
+    [customers, persistCustomers],
+  );
+
+  const updateCustomerStatus = useCallback(
+    (id: string, status: Customer["status"]) => {
+      persistCustomers(
+        customers.map((c) =>
+          c.id === id ? { ...c, status, updatedAt: new Date().toISOString() } : c,
         ),
       );
     },
@@ -729,7 +1220,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
         return { ok: false, error: toStockIssueMessage(issues), issues };
       }
 
-      const totalAmount = items.reduce((sum, item) => sum + item.price * item.qty, 0);
+      const subtotal = items.reduce((sum, item) => sum + item.price * item.qty, 0);
+      const totals = calcPosTotals(
+        subtotal,
+        input.discountType,
+        input.discountValue,
+        input.taxEnabled,
+        input.taxPercent,
+      );
+      const totalAmount = totals.totalAmount;
       const customer = input.customerId
         ? customers.find((c) => c.id === input.customerId)
         : undefined;
@@ -759,8 +1258,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
         updatedAt: stamp,
         paymentMethod: input.paymentMethod,
         cashPaid: input.paymentMethod === "tunai" ? input.cashPaid ?? totalAmount : totalAmount,
-        change: input.paymentMethod === "tunai" ? input.change ?? 0 : 0,
+        change:
+          input.paymentMethod === "tunai"
+            ? input.change ?? Math.max(0, (input.cashPaid ?? totalAmount) - totalAmount)
+            : 0,
         cashierName: currentUser?.name ?? "Kasir",
+        subtotal: totals.subtotal,
+        discountType: input.discountType,
+        discountValue: input.discountValue,
+        discountAmount: totals.discountAmount,
+        taxEnabled: Boolean(input.taxEnabled),
+        taxPercent: Number(input.taxPercent) || 0,
+        taxAmount: totals.taxAmount,
       };
 
       const sold = mergeRequested(
@@ -802,6 +1311,65 @@ export function AppProvider({ children }: { children: ReactNode }) {
       persistPosOrders,
       persistRestockLog,
       restockLog,
+    ],
+  );
+
+  const voidPosTransaction = useCallback(
+    (id: string, reason?: string, voidedBy?: string): StockActionResult<CustomerOrder> => {
+      const target = posOrders.find((order) => order.id === id);
+      if (!target) return { ok: false, error: "Transaksi tidak ditemukan." };
+      if (target.status === "dibatalkan") {
+        return { ok: false, error: "Transaksi ini sudah dibatalkan (VOID)." };
+      }
+
+      const stamp = new Date().toISOString();
+      const restored = mergeRequested(
+        target.items.map((item) => ({ productId: item.productId, qty: item.qty })),
+      );
+      if (restored.size > 0) {
+        persistProducts(
+          products.map((product) => {
+            const qty = restored.get(product.id);
+            if (!qty) return product;
+            return { ...product, stock: product.stock + qty };
+          }),
+        );
+        const movements: StockMovement[] = target.items.map((item) => {
+          const product = products.find((p) => p.id === item.productId);
+          return {
+            id: uid("in"),
+            productId: item.productId,
+            productName: product?.name ?? item.productName,
+            sku: product?.sku ?? "",
+            quantity: item.qty,
+            type: "masuk" as const,
+            note: `Pengembalian stok transaksi ${target.orderNumber} (void)`,
+            createdAt: stamp,
+            createdBy: voidedBy ?? currentUser?.name ?? "Kasir",
+          };
+        });
+        persistRestockLog([...movements, ...restockLog]);
+      }
+
+      const updated: CustomerOrder = {
+        ...target,
+        status: "dibatalkan",
+        voidReason: reason?.trim() || "Dibatalkan oleh kasir",
+        voidedAt: stamp,
+        voidedBy: voidedBy ?? currentUser?.name ?? "Kasir",
+        updatedAt: stamp,
+      };
+      persistPosOrders(posOrders.map((order) => (order.id === id ? updated : order)));
+      return { ok: true, data: updated };
+    },
+    [
+      posOrders,
+      products,
+      restockLog,
+      currentUser,
+      persistProducts,
+      persistPosOrders,
+      persistRestockLog,
     ],
   );
 
@@ -908,6 +1476,72 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [suppliers, persistSuppliers],
   );
 
+  const addActivity = useCallback(
+    (input: {
+      customerId: string;
+      type: ActivityType;
+      title: string;
+      description: string;
+    }) => {
+      const activity: CustomerActivity = {
+        id: uid("act"),
+        customerId: input.customerId,
+        type: input.type,
+        title: input.title.trim(),
+        description: input.description.trim(),
+        authorName: currentUser?.name ?? `Tim ${BUSINESS.brandName}`,
+        createdAt: new Date().toISOString(),
+      };
+      persistActivities([activity, ...activities]);
+    },
+    [activities, currentUser, persistActivities],
+  );
+
+  const createTicket = useCallback(
+    (input: {
+      subject: string;
+      category: TicketCategory;
+      message: string;
+    }): SupportTicket | null => {
+      if (!linkedCustomer) return null;
+      const stamp = new Date().toISOString();
+      const ticket: SupportTicket = {
+        id: uid("tkt"),
+        customerId: linkedCustomer.id,
+        customerName: linkedCustomer.name,
+        company: linkedCustomer.company,
+        subject: input.subject.trim(),
+        category: input.category,
+        status: "terbuka",
+        message: input.message.trim(),
+        createdAt: stamp,
+        updatedAt: stamp,
+      };
+      persistTickets([ticket, ...tickets]);
+      return ticket;
+    },
+    [linkedCustomer, tickets, persistTickets],
+  );
+
+  const updateTicketStatus = useCallback(
+    (id: string, status: TicketStatus, reply?: string) => {
+      const stamp = new Date().toISOString();
+      persistTickets(
+        tickets.map((t) =>
+          t.id === id
+            ? {
+                ...t,
+                status,
+                reply: reply !== undefined ? reply.trim() : t.reply,
+                updatedAt: stamp,
+              }
+            : t,
+        ),
+      );
+    },
+    [tickets, persistTickets],
+  );
+
   const addUser = useCallback(
     (input: UserInput): LoginResult => {
       const email = input.email.trim().toLowerCase();
@@ -951,6 +1585,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     persistExpenses(SEED_EXPENSES);
     persistSuppliers(SEED_SUPPLIERS);
     persistCustomerPrices([]);
+    persistActivities(SEED_ACTIVITIES);
+    persistTickets(SEED_TICKETS);
+    persistCart([]);
+    setSettings(DEFAULT_SETTINGS);
+    writeJSON(KEYS.settings, DEFAULT_SETTINGS);
     window.localStorage.removeItem(KEYS.session);
     setCurrentUserId(null);
   }, [
@@ -963,6 +1602,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     persistExpenses,
     persistSuppliers,
     persistCustomerPrices,
+    persistActivities,
+    persistTickets,
+    persistCart,
   ]);
 
   const value: AppContextValue = {
@@ -976,8 +1618,24 @@ export function AppProvider({ children }: { children: ReactNode }) {
     expenses,
     suppliers,
     customerPrices,
+    activities,
+    tickets,
     currentUser,
     currentCustomer,
+    linkedCustomer,
+    settings,
+    updateSettings,
+    cart,
+    addToCart,
+    updateCartQuantity,
+    removeFromCart,
+    clearCart,
+    dbProducts,
+    dbCategories,
+    dbOrders,
+    refreshDbProducts,
+    refreshDbOrders,
+    refreshDbCategories,
     isAdmin: currentUser?.role === "admin",
     isStaff: currentUser?.role === "staff",
     isCustomer: currentUser?.role === "customer",
@@ -986,6 +1644,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     logout,
     addCustomer,
     updateCustomer,
+    updateCustomerStatus,
     deleteCustomer,
     resolvePrice,
     saveCustomerPrices,
@@ -993,6 +1652,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     updateOrderStatus,
     deleteOrder,
     createPosTransaction,
+    voidPosTransaction,
     restockProduct,
     addExpense,
     addProduct,
@@ -1000,6 +1660,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     addSupplier,
     updateSupplier,
     deleteSupplier,
+    addActivity,
+    createTicket,
+    updateTicketStatus,
     addUser,
     deleteUser,
     resetDemoData,

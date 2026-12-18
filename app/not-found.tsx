@@ -3,8 +3,8 @@ import type { Metadata } from "next";
 import { SnowflakeIcon } from "@/components/icons";
 
 export const metadata: Metadata = {
-  title: "Halaman tidak ditemukan — Ecco Frozen",
-  description: "Halaman yang Anda cari tidak tersedia di Ecco Frozen.",
+  title: "Halaman tidak ditemukan — Ecco Frozen Food",
+  description: "Halaman yang Anda cari tidak tersedia di Ecco Frozen Food.",
   robots: { index: false, follow: false },
 };
 

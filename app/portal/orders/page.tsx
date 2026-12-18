@@ -57,12 +57,12 @@ export default function PortalOrdersPage() {
 
   if (!currentCustomer) {
     return (
-      <AppShell title="Pesanan Saya" subtitle="Riwayat pesanan mitra Ecco Frozen.">
+      <AppShell title="Pesanan Saya" subtitle="Riwayat pesanan mitra Ecco Frozen Food.">
         <div className="panel">
           <EmptyState
             icon={<StoreIcon size={26} />}
             title="Data mitra belum terhubung"
-            description="Akun Anda belum terhubung dengan data pelanggan. Silakan hubungi tim Ecco Frozen."
+            description="Akun Anda belum terhubung dengan data pelanggan. Silakan hubungi tim Ecco Frozen Food."
           />
         </div>
       </AppShell>
@@ -187,7 +187,7 @@ export default function PortalOrdersPage() {
       </section>
 
       <p className="page-footnote">
-        Pesanan baru akan dikonfirmasi tim Ecco Frozen maksimal 1×24 jam kerja. Stok produk
+        Pesanan baru akan dikonfirmasi tim Ecco Frozen Food maksimal 1×24 jam kerja. Stok produk
         langsung dipotong saat pesanan berhasil diajukan.
       </p>
 

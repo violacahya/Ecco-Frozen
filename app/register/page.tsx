@@ -33,7 +33,7 @@ export default function RegisterPage() {
 
   useEffect(() => {
     if (ready && currentUser) {
-      router.replace(currentUser.role === "customer" ? "/portal" : "/");
+      router.replace(currentUser.role === "customer" ? "/portal" : "/dashboard");
     }
   }, [ready, currentUser, router]);
 
@@ -62,10 +62,20 @@ export default function RegisterPage() {
       phone,
       password,
       confirmPassword,
+      autoLogin: false,
     });
 
     if (result.ok) {
       toast("Pendaftaran berhasil! Silakan masuk menggunakan akun baru Anda.");
+      router.push("/login");
+      return;
+    }
+
+    if (result.needsEmailVerification) {
+      const infoMessage =
+        result.error ??
+        "Pendaftaran berhasil. Silakan cek email Anda untuk verifikasi akun, lalu masuk kembali.";
+      toast(infoMessage, "info");
       router.push("/login");
       return;
     }

@@ -128,7 +128,7 @@ export function PosReceiptModal({
               )}
             </div>
 
-            <p className="receipt-thanks">Terima kasih telah berbelanja di Ecco Frozen ❄</p>
+            <p className="receipt-thanks">Terima kasih telah berbelanja di Ecco Frozen Food ❄</p>
             <p className="receipt-note">
               Simpan struk ini sebagai bukti pembayaran yang sah.
             </p>

@@ -1,4 +1,5 @@
 import {
+  CartIcon,
   ShieldIcon,
   SnowflakeIcon,
   SparkIcon,
@@ -8,7 +9,7 @@ import {
 
 /**
  * Panel visual kiri untuk halaman autentikasi (Login & Registrasi)
- * agar identitas merek Ecco Frozen konsisten di kedua halaman.
+ * agar identitas merek Ecco Frozen Food konsisten di kedua halaman.
  */
 export function AuthVisual() {
   return (
@@ -19,22 +20,22 @@ export function AuthVisual() {
             <SnowflakeIcon size={26} />
           </span>
           <div>
-            <strong>Ecco Frozen</strong>
-            <small>CRM & Portal Mitra</small>
+            <strong>Ecco Frozen Food</strong>
+            <small>Frozen Food Division</small>
           </div>
         </div>
 
         <div className="login-hero">
           <p className="login-eyebrow">
             <SparkIcon size={15} />
-            Customer Relationship Management
+            CRM & Portal Pelanggan Terpadu
           </p>
           <h1>
-            Mitra Ecco Frozen, dikelola dengan <span>lebih hangat.</span>
+            Kelola pelanggan beku Anda dengan <span>lebih hangat.</span>
           </h1>
           <p className="login-lead">
-            Satu tempat untuk memantau data pelanggan, status kerja sama, pesanan, dan performa
-            penjualan tim Ecco Frozen. Portal mitra kini tersedia untuk pelanggan.
+            Satu platform untuk tim sales mengelola pipeline B2B sekaligus portal mandiri bagi
+            pelanggan memesan produk cold-chain dan memantau pengiriman.
           </p>
         </div>
 
@@ -44,17 +45,17 @@ export function AuthVisual() {
               <UsersIcon size={18} />
             </span>
             <div>
-              <strong>Data pelanggan terpusat</strong>
-              <p>Riwayat kontak, segmen, dan nilai kontrak tersimpan rapi.</p>
+              <strong>Profil pelanggan 360° & aktivitas</strong>
+              <p>Riwayat kontak, segmen, follow-up, dan transaksi tersimpan rapi.</p>
             </div>
           </div>
           <div>
             <span className="login-feature-icon">
-              <TrendUpIcon size={18} />
+              <CartIcon size={18} />
             </span>
             <div>
-              <strong>Statistik real-time</strong>
-              <p>Pantau pertumbuhan pelanggan dan pipeline penjualan.</p>
+              <strong>Portal mandiri pelanggan</strong>
+              <p>Pelanggan dapat melihat katalog grosir, buat PO, dan lacak cold-truck.</p>
             </div>
           </div>
           <div>
@@ -63,7 +64,7 @@ export function AuthVisual() {
             </span>
             <div>
               <strong>Akses berbasis peran</strong>
-              <p>Admin, staff, dan pelanggan memiliki portal masing-masing.</p>
+              <p>Tampilan khusus untuk Admin, Staff, dan Pelanggan dalam satu aplikasi.</p>
             </div>
           </div>
         </div>
@@ -74,11 +75,11 @@ export function AuthVisual() {
               <TrendUpIcon size={18} />
             </span>
             <div>
-              <span>Contoh performa</span>
-              <strong>+18% pelanggan aktif</strong>
+              <span>Cold-Chain Monitor</span>
+              <strong>Suhu stabil -18°C · +18% repeat order</strong>
             </div>
           </div>
-          <p>© {new Date().getFullYear()} Ecco Frozen · Tugas Akhir Mata Kuliah Sistem Informasi</p>
+          <p>© {new Date().getFullYear()} Ecco Frozen Food · Frozen Food B2B & Portal Pelanggan</p>
         </div>
       </div>
     </section>

@@ -1,4 +1,16 @@
-import type { Customer, ExpenseRecord, FrozenProduct, Order, Supplier, User } from "./types";
+import type {
+  Customer,
+  CustomerActivity,
+  ExpenseRecord,
+  FrozenProduct,
+  Order,
+  StoreSettings,
+  Supplier,
+  SupportTicket,
+  User,
+} from "./types";
+import type { CategoryRow } from "./supabase/database.types";
+import { BUSINESS } from "./business";
 
 const now = new Date();
 
@@ -593,3 +605,61 @@ export const SEED_SUPPLIERS: Supplier[] = [
     createdAt: daysAgo(95),
   },
 ];
+
+export const SEED_CATEGORIES: CategoryRow[] = [
+  {
+    id: "cat_seafood",
+    name: "Seafood Beku",
+    slug: "seafood",
+    description: "Aneka ikan, udang, cumi, dan seafood beku segar.",
+    icon: "PackageIcon",
+    created_at: daysAgo(200),
+  },
+  {
+    id: "cat_daging",
+    name: "Ayam & Daging",
+    slug: "daging",
+    description: "Ayam potong, daging sapi, dan olahan daging beku.",
+    icon: "PackageIcon",
+    created_at: daysAgo(200),
+  },
+  {
+    id: "cat_olahan",
+    name: "Makanan Olahan",
+    slug: "olahan",
+    description: "Nugget, sosis, bakso, dan makanan olahan beku.",
+    icon: "PackageIcon",
+    created_at: daysAgo(200),
+  },
+  {
+    id: "cat_sayur",
+    name: "Sayur & Kentang",
+    slug: "sayur",
+    description: "Sayur beku, kentang goreng, dan camilan gorengan.",
+    icon: "PackageIcon",
+    created_at: daysAgo(200),
+  },
+];
+
+export const DEFAULT_SETTINGS: StoreSettings = {
+  storeName: BUSINESS.brandName,
+  tagline: BUSINESS.tagline,
+  address: BUSINESS.address,
+  city: BUSINESS.city,
+  whatsapp: BUSINESS.whatsapp,
+  bankAccounts: [
+    {
+      bank: BUSINESS.bank.name,
+      account: BUSINESS.bank.account,
+      holder: BUSINESS.bank.holder,
+    },
+  ],
+  taxEnabled: false,
+  taxPercent: 11,
+  receiptFooter:
+    "* SIMPAN DALAM FREEZER (-18°C) *\nTerima kasih telah berbelanja di Ecco Frozen Food!\nBarang yang dibeli tidak dapat ditukar",
+};
+
+export const SEED_ACTIVITIES: CustomerActivity[] = [];
+
+export const SEED_TICKETS: SupportTicket[] = [];

@@ -54,12 +54,12 @@ export default function PortalPage() {
 
   if (!currentCustomer) {
     return (
-      <AppShell title="Beranda Mitra" subtitle="Portal pelanggan Ecco Frozen.">
+      <AppShell title="Beranda Mitra" subtitle="Portal pelanggan Ecco Frozen Food.">
         <div className="panel">
           <EmptyState
             icon={<StoreIcon size={26} />}
             title="Data mitra belum terhubung"
-            description="Akun Anda belum terhubung dengan data pelanggan. Silakan hubungi tim Ecco Frozen untuk melengkapi data kemitraan."
+            description="Akun Anda belum terhubung dengan data pelanggan. Silakan hubungi tim Ecco Frozen Food untuk melengkapi data kemitraan."
           />
         </div>
       </AppShell>
@@ -69,7 +69,7 @@ export default function PortalPage() {
   return (
     <AppShell
       title="Beranda Mitra"
-      subtitle={`Selamat datang di portal pelanggan Ecco Frozen, ${currentCustomer.company}.`}
+      subtitle={`Selamat datang di portal pelanggan Ecco Frozen Food, ${currentCustomer.company}.`}
       actions={
         <button
           type="button"
@@ -88,7 +88,7 @@ export default function PortalPage() {
         <div>
           <p className="welcome-eyebrow">
             <SparkIcon size={15} />
-            Portal Mitra Ecco Frozen
+            Portal Mitra Ecco Frozen Food
           </p>
           <h2 className="welcome-title">Halo, {firstName} 👋</h2>
           <p className="welcome-text">
@@ -179,7 +179,7 @@ export default function PortalPage() {
             <EmptyState
               icon={<BoxIcon size={26} />}
               title="Belum ada pesanan"
-              description="Ajukan pesanan pertama Anda dan tim Ecco Frozen akan segera menghubungi Anda."
+              description="Ajukan pesanan pertama Anda dan tim Ecco Frozen Food akan segera menghubungi Anda."
             />
           ) : (
             <ul className="order-list">
@@ -215,7 +215,7 @@ export default function PortalPage() {
           <div className="panel-head">
             <div>
               <h3 className="panel-title">Informasi Mitra</h3>
-              <p className="panel-subtitle">Data kemitraan Anda di Ecco Frozen</p>
+              <p className="panel-subtitle">Data kemitraan Anda di Ecco Frozen Food</p>
             </div>
             <StatusBadge status={currentCustomer.status} />
           </div>
@@ -284,7 +284,7 @@ export default function PortalPage() {
           <EmptyState
             icon={<StoreIcon size={26} />}
             title="Katalog belum tersedia"
-            description="Tim Ecco Frozen belum menambahkan produk ke katalog."
+            description="Tim Ecco Frozen Food belum menambahkan produk ke katalog."
           />
         ) : (
           <div className="portal-catalog">
@@ -343,7 +343,7 @@ export default function PortalPage() {
           <div>
             <h3 className="panel-title">Butuh bantuan?</h3>
             <p className="panel-subtitle">
-              Tim mitra Ecco Frozen siap membantu setiap hari kerja, 08.00–17.00 WIB.
+              Tim mitra Ecco Frozen Food siap membantu setiap hari pukul 08.00–19.00 WIB.
             </p>
           </div>
         </div>
@@ -360,7 +360,7 @@ export default function PortalPage() {
       </section>
 
       <p className="page-footnote">
-        Data terakhir diperbarui pada {formatDate(new Date().toISOString())} · Ecco Frozen Portal
+        Data terakhir diperbarui pada {formatDate(new Date().toISOString())} · Ecco Frozen Food Portal
         Mitra
       </p>
 
@@ -375,7 +375,7 @@ export default function PortalPage() {
         onSaved={(product) => {
           setFormOpen(false);
           setPrefillProductId(null);
-          toast(`Pesanan "${product}" berhasil dikirim ke tim Ecco Frozen dan stok telah dipotong.`);
+          toast(`Pesanan "${product}" berhasil dikirim ke tim Ecco Frozen Food dan stok telah dipotong.`);
         }}
       />
     </AppShell>

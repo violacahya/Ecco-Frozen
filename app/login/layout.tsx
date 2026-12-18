@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import type { ReactNode } from "react";
 
 export const metadata: Metadata = {
-  title: "Masuk — Ecco Frozen",
+  title: "Masuk — Ecco Frozen Food",
   description:
-    "Masuk ke Ecco Frozen CRM dan Portal Mitra untuk mengelola pelanggan, pesanan, stok, dan keuangan.",
+    "Masuk ke Ecco Frozen Food CRM dan Portal Mitra untuk mengelola pelanggan, pesanan, stok, dan keuangan.",
 };
 
 export default function LoginLayout({ children }: { children: ReactNode }) {

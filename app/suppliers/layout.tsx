@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import type { ReactNode } from "react";
 
 export const metadata: Metadata = {
-  title: "Pemasok (SCM) — Ecco Frozen",
+  title: "Pemasok (SCM) — Ecco Frozen Food",
   description:
     "Kelola mitra pemasok frozen food, kategori suplai, dan pesan restock langsung via WhatsApp.",
 };

@@ -125,7 +125,7 @@ export function SupplierFormModal({
       description={
         initial
           ? "Perbarui data perusahaan, PIC, atau kategori suplai pemasok."
-          : "Daftarkan mitra pemasok frozen food untuk memperkuat rantai pasok Ecco Frozen."
+          : "Daftarkan mitra pemasok frozen food untuk memperkuat rantai pasok Ecco Frozen Food."
       }
       onClose={onClose}
       footer={
