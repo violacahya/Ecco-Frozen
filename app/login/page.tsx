@@ -1,61 +1,20 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { useApp } from "@/lib/app-context";
-import { isRemoteAuthAvailable } from "@/lib/supabase/auth";
+import { AuthVisual } from "@/components/auth-visual";
 import {
-  BoxIcon,
   CartIcon,
   MailIcon,
   ShieldIcon,
   SnowflakeIcon,
-  SparkIcon,
-  StoreIcon,
-  TrendUpIcon,
   UsersIcon,
 } from "@/components/icons";
 import { Spinner } from "@/components/ui";
+import { useApp } from "@/lib/app-context";
+import { isRemoteAuthAvailable } from "@/lib/supabase/auth";
 import { cn } from "@/lib/utils";
-
-const DEMO_ACCOUNTS = [
-  {
-    label: "Admin",
-    name: "Rangga Pratama",
-    email: "admin@eccocrm.id",
-    password: "admin123",
-    icon: ShieldIcon,
-    isCustomer: false,
-    description: "Akses penuh & kelola pengguna",
-  },
-  {
-    label: "Staff",
-    name: "Nadia Putri",
-    email: "staff@eccocrm.id",
-    password: "staff123",
-    icon: UsersIcon,
-    isCustomer: false,
-    description: "Kelola data pelanggan & pesanan",
-  },
-  {
-    label: "Pelanggan",
-    name: "Dewi Lestari",
-    email: "pelanggan@eccofrozen.id",
-    password: "pelanggan123",
-    icon: StoreIcon,
-    isCustomer: true,
-    description: "Portal mitra — distributor",
-  },
-  {
-    label: "Pelanggan",
-    name: "Andi Wijaya",
-    email: "mitra@eccofrozen.id",
-    password: "mitra123",
-    icon: BoxIcon,
-    isCustomer: true,
-    description: "Portal mitra — HoReCa",
-  },
-];
 
 export default function LoginPage() {
   const { ready, currentUser, login, registerCustomer } = useApp();
@@ -149,98 +108,9 @@ export default function LoginPage() {
     }
   };
 
-  const fillDemo = (account: (typeof DEMO_ACCOUNTS)[number]) => {
-    setEmail(account.email);
-    setPassword(account.password);
-    setError("");
-  };
-
-  const instantDemo = async (account: (typeof DEMO_ACCOUNTS)[number]) => {
-    setEmail(account.email);
-    setPassword(account.password);
-    setError("");
-    setSubmitting(true);
-    const result = await login(account.email, account.password);
-    if (result.ok) {
-      router.push(result.user?.role === "customer" ? "/portal" : "/dashboard");
-    } else {
-      setError(result.error ?? "Gagal masuk dengan akun demo.");
-      setSubmitting(false);
-    }
-  };
-
   return (
     <div className="login-page">
-      <section className="login-visual">
-        <div className="login-visual-inner">
-          <div className="login-brand">
-            <span className="brand-mark brand-mark-lg">
-              <SnowflakeIcon size={26} />
-            </span>
-            <div>
-              <strong>Ecco Frozen Food</strong>
-              <small>Frozen Food Division</small>
-            </div>
-          </div>
-
-          <div className="login-hero">
-            <p className="login-eyebrow">
-              <SparkIcon size={15} />
-              CRM & Portal Pelanggan Terpadu
-            </p>
-            <h1>
-              Kelola pelanggan beku Anda dengan <span>lebih hangat.</span>
-            </h1>
-            <p className="login-lead">
-              Satu platform untuk tim sales mengelola pipeline B2B sekaligus portal mandiri bagi
-              pelanggan memesan produk cold-chain dan memantau pengiriman.
-            </p>
-          </div>
-
-          <div className="login-features">
-            <div>
-              <span className="login-feature-icon">
-                <UsersIcon size={18} />
-              </span>
-              <div>
-                <strong>Profil pelanggan 360° & aktivitas</strong>
-                <p>Riwayat kontak, segmen, follow-up, dan transaksi tersimpan rapi.</p>
-              </div>
-            </div>
-            <div>
-              <span className="login-feature-icon">
-                <CartIcon size={18} />
-              </span>
-              <div>
-                <strong>Portal mandiri pelanggan</strong>
-                <p>Pelanggan dapat melihat katalog grosir, buat PO, dan lacak cold-truck.</p>
-              </div>
-            </div>
-            <div>
-              <span className="login-feature-icon">
-                <ShieldIcon size={18} />
-              </span>
-              <div>
-                <strong>Akses berbasis peran</strong>
-                <p>Tampilan khusus untuk Admin, Staff, dan Pelanggan dalam satu aplikasi.</p>
-              </div>
-            </div>
-          </div>
-
-          <div className="login-visual-foot">
-            <div className="login-mini-card">
-              <span className="login-mini-icon">
-                <TrendUpIcon size={18} />
-              </span>
-              <div>
-                <span>Cold-Chain Monitor</span>
-                <strong>Suhu stabil -18°C · +18% repeat order</strong>
-              </div>
-            </div>
-            <p>© {new Date().getFullYear()} Ecco Frozen Food · Frozen Food B2B & Portal Pelanggan</p>
-          </div>
-        </div>
-      </section>
+      <AuthVisual />
 
       <section className="login-panel">
         <div className="login-box">
@@ -252,7 +122,7 @@ export default function LoginPage() {
             <h2>{mode === "login" ? "Masuk ke Akun Anda" : "Pendaftaran Pelanggan"}</h2>
             <p>
               {mode === "login"
-                ? "Gunakan email dan kata sandi Anda atau pilih salah satu akun demo."
+                ? "Gunakan email dan kata sandi Anda yang terdaftar untuk melanjutkan."
                 : "Daftarkan akun pelanggan baru untuk belanja makanan beku dan tracking pengiriman GoSend Instant."}
             </p>
           </div>
@@ -261,7 +131,8 @@ export default function LoginPage() {
             style={{
               display: "flex",
               gap: "6px",
-              marginBottom: "20px",
+              marginTop: "18px",
+              marginBottom: "18px",
               background: "#f1f5f9",
               padding: "4px",
               borderRadius: "8px",
@@ -291,7 +162,7 @@ export default function LoginPage() {
             </button>
           </div>
 
-          <form onSubmit={handleSubmit} className="login-form" noValidate>
+          <form onSubmit={handleSubmit} className="login-form login-form-compact" noValidate>
             {mode === "register" ? (
               <>
                 <div className="field">
@@ -451,64 +322,17 @@ export default function LoginPage() {
             </button>
           </form>
 
-          <div className="login-divider">
-            <span>Akun demo untuk pengujian</span>
-          </div>
-
-          <div className="demo-accounts">
-            {DEMO_ACCOUNTS.map((account) => {
-              const Icon = account.icon;
-              return (
-                <div
-                  key={account.email}
-                  className={cn(
-                    "demo-account-row",
-                    account.isCustomer && "demo-account-customer",
-                  )}
-                >
-                  <span
-                    className={cn(
-                      "demo-icon",
-                      account.isCustomer && "demo-icon-customer",
-                    )}
-                  >
-                    <Icon size={18} />
-                  </span>
-                  <span className="demo-body">
-                    <strong>
-                      {account.label} <span>· {account.name}</span>
-                    </strong>
-                    <small>{account.description}</small>
-                    <small>
-                      {account.email} · sandi: {account.password}
-                    </small>
-                  </span>
-                  <div className="demo-actions">
-                    <button
-                      type="button"
-                      className="demo-btn-ghost"
-                      onClick={() => fillDemo(account)}
-                    >
-                      Isi
-                    </button>
-                    <button
-                      type="button"
-                      className="demo-btn-instant"
-                      onClick={() => instantDemo(account)}
-                    >
-                      Masuk
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+          {mode === "login" && (
+            <p className="login-switch">
+              Belum punya akun? <Link href="/register">Daftar sekarang</Link>
+            </p>
+          )}
 
           <p className="login-note">
             <ShieldIcon size={14} />
             {remoteAuthEnabled
               ? "Akun Anda tersimpan aman di server sehingga bisa masuk dari perangkat mana pun."
-              : "Mode demo lokal: akun baru hanya tersimpan di browser ini dan tidak bisa dipakai di perangkat lain. Aktifkan Supabase untuk login lintas perangkat."}
+              : "Akses dashboard dan portal mitra disesuaikan secara otomatis dengan peran akun Anda."}
           </p>
         </div>
       </section>

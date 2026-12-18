@@ -35,6 +35,7 @@ import type {
   OrderLine,
   OrderStatus,
   PosTransactionInput,
+  RegisterCustomerInput,
   Session,
   StockActionResult,
   StockIssue,
@@ -49,7 +50,7 @@ import type {
   UserInput,
 } from "./types";
 import { calcPosTotals } from "./pos-utils";
-import { localDayKey, uid } from "./utils";
+import { formatPhoneDisplay, localDayKey, uid } from "./utils";
 import { BUSINESS } from "./business";
 import { getCategories, getOrders, getProducts } from "./supabase/service";
 import {
@@ -360,13 +361,13 @@ interface AppContextValue {
   isStaff: boolean;
   isCustomer: boolean;
   login: (email: string, password: string) => Promise<LoginResult>;
-  registerCustomer: (input: {
-    name: string;
-    email: string;
-    password: string;
-    phone: string;
-    address?: string;
-  }) => Promise<LoginResult>;
+  registerCustomer: (
+    input: Omit<RegisterCustomerInput, "confirmPassword"> & {
+      confirmPassword?: string;
+      address?: string;
+      autoLogin?: boolean;
+    },
+  ) => Promise<LoginResult>;
   logout: () => void;
   addCustomer: (input: CustomerInput) => Customer;
   updateCustomer: (id: string, input: CustomerInput) => void;
@@ -778,12 +779,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
         remoteError = remote.error ?? "";
       }
 
-      // 2) Fallback akun lokal/demo (localStorage) — mis. akun demo bawaan.
+      // 2) Fallback akun lokal (localStorage), mendukung hash `scrypt$` maupun akun bawaan.
       const found = users.find(
-        (u) =>
-          u.email.toLowerCase() === normalized &&
-          u.password !== "" &&
-          u.password === password,
+        (u) => u.email.toLowerCase() === normalized && u.password !== "",
       );
       if (!found) {
         return {
@@ -794,6 +792,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
               : "Email atau kata sandi tidak sesuai.",
         };
       }
+
+      if (found.password.startsWith("scrypt$")) {
+        try {
+          const response = await fetch("/api/auth/verify", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ password, storedHash: found.password }),
+          });
+          const data = (await response.json()) as { valid?: boolean };
+          if (!response.ok || !data.valid) {
+            return { ok: false, error: "Email atau kata sandi tidak sesuai." };
+          }
+        } catch {
+          return { ok: false, error: "Gagal memverifikasi kata sandi. Silakan coba lagi." };
+        }
+      } else if (found.password !== password) {
+        return { ok: false, error: "Email atau kata sandi tidak sesuai." };
+      }
+
       const session: Session = { userId: found.id, loginAt: new Date().toISOString() };
       writeJSON(KEYS.session, session);
       setCurrentUserId(found.id);
@@ -803,13 +820,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
   );
 
   const registerCustomer = useCallback(
-    async (input: {
-      name: string;
-      email: string;
-      password: string;
-      phone: string;
-      address?: string;
-    }): Promise<LoginResult> => {
+    async (
+      input: Omit<RegisterCustomerInput, "confirmPassword"> & {
+        confirmPassword?: string;
+        address?: string;
+        autoLogin?: boolean;
+      },
+    ): Promise<LoginResult> => {
       const email = input.email.trim().toLowerCase();
       if (users.some((u) => u.email.toLowerCase() === email)) {
         return {
@@ -850,6 +867,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
         });
         persistUsers(merged.users);
         persistCustomers(merged.customers);
+
+        if (input.autoLogin === false) {
+          await signOutRemoteAccount();
+          return { ok: true, user: merged.user };
+        }
+
         const session: Session = {
           userId: merged.user.id,
           loginAt: new Date().toISOString(),
@@ -859,40 +882,74 @@ export function AppProvider({ children }: { children: ReactNode }) {
         return { ok: true, user: merged.user };
       }
 
-      // 2) Mode demo tanpa Supabase: akun tersimpan di localStorage perangkat ini.
-      const stamp = new Date().toISOString();
-      const customer: Customer = {
-        id: uid("cst"),
-        name: input.name.trim(),
-        company: `Pelanggan ${BUSINESS.brandName}`,
-        email,
-        phone: input.phone.trim(),
-        city: "Kota Semarang",
-        address: input.address?.trim() || undefined,
-        segment: "retail",
-        status: "aktif",
-        value: 0,
-        notes: "Terdaftar melalui form pendaftaran pelanggan.",
-        createdAt: stamp,
-        updatedAt: stamp,
-      };
-      const newUser: User = {
-        id: uid("usr_cust"),
-        name: customer.name,
-        email,
-        password: input.password,
-        role: "customer",
-        title: `Pelanggan ${BUSINESS.brandName}`,
-        phone: customer.phone,
-        customerId: customer.id,
-        createdAt: stamp,
-      };
-      persistCustomers([customer, ...customers]);
-      persistUsers([...users, newUser]);
-      const session: Session = { userId: newUser.id, loginAt: stamp };
-      writeJSON(KEYS.session, session);
-      setCurrentUserId(newUser.id);
-      return { ok: true, user: newUser };
+      // 2) Mode lokal tanpa Supabase: validasi & hash kata sandi via /api/auth/register.
+      try {
+        const response = await fetch("/api/auth/register", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            name: input.name,
+            email,
+            phone: input.phone,
+            password: input.password,
+            confirmPassword: input.confirmPassword ?? input.password,
+            existingEmails: users.map((u) => u.email),
+          }),
+        });
+        const payload = (await response.json()) as {
+          ok?: boolean;
+          error?: string;
+          data?: {
+            name: string;
+            email: string;
+            phone: string;
+            passwordHash: string;
+          };
+        };
+
+        if (!response.ok || !payload.ok || !payload.data) {
+          return { ok: false, error: payload.error ?? "Gagal mendaftar." };
+        }
+
+        const stamp = new Date().toISOString();
+        const customer: Customer = {
+          id: uid("cst"),
+          name: payload.data.name,
+          company: `Pelanggan ${BUSINESS.brandName}`,
+          email: payload.data.email,
+          phone: formatPhoneDisplay(payload.data.phone),
+          city: "Kota Semarang",
+          address: input.address?.trim() || undefined,
+          segment: "retail",
+          status: "aktif",
+          value: 0,
+          notes: "Terdaftar melalui form pendaftaran pelanggan.",
+          createdAt: stamp,
+          updatedAt: stamp,
+        };
+        const newUser: User = {
+          id: uid("usr_cust"),
+          name: customer.name,
+          email: payload.data.email,
+          password: payload.data.passwordHash,
+          role: "customer",
+          title: `Pelanggan ${BUSINESS.brandName}`,
+          phone: customer.phone,
+          customerId: customer.id,
+          createdAt: stamp,
+        };
+        persistCustomers([customer, ...customers]);
+        persistUsers([...users, newUser]);
+
+        if (input.autoLogin !== false) {
+          const session: Session = { userId: newUser.id, loginAt: stamp };
+          writeJSON(KEYS.session, session);
+          setCurrentUserId(newUser.id);
+        }
+        return { ok: true, user: newUser };
+      } catch {
+        return { ok: false, error: "Terjadi gangguan jaringan saat mendaftar. Silakan coba lagi." };
+      }
     },
     [users, customers, persistCustomers, persistUsers],
   );

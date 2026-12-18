@@ -305,6 +305,13 @@ export interface Order {
 export type CustomerInput = Omit<Customer, "id" | "createdAt" | "updatedAt">;
 export type SupplierInput = Omit<Supplier, "id" | "createdAt">;
 export type UserInput = Omit<User, "id" | "createdAt">;
+export interface RegisterCustomerInput {
+  name: string;
+  email: string;
+  phone: string;
+  password: string;
+  confirmPassword: string;
+}
 export type OrderInput = {
   product: string;
   quantity: number;
