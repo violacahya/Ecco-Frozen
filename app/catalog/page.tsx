@@ -2,7 +2,9 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
+import { ProductCard } from "@/components/product-card";
 import { useToast } from "@/components/toast";
 import { useApp } from "@/lib/app-context";
 import { formatIDR } from "@/lib/utils";
@@ -10,20 +12,32 @@ import { BUSINESS } from "@/lib/business";
 import type { ProductWithInventory } from "@/lib/supabase/database.types";
 import {
   CartIcon,
-  CheckIcon,
-  FilterIcon,
+  HeartIcon,
   PackageIcon,
   PlusIcon,
   SearchIcon,
   SnowflakeIcon,
-  ThermometerIcon,
 } from "@/components/icons";
 import { EmptyState, Modal, Spinner } from "@/components/ui";
 
 export default function CatalogPage() {
-  const { dbProducts, dbCategories, refreshDbProducts, cart, addToCart, isAdmin, isStaff } =
-    useApp();
+  const {
+    dbProducts,
+    dbCategories,
+    refreshDbProducts,
+    cart,
+    addToCart,
+    currentUser,
+    isAdmin,
+    isStaff,
+    isCustomer,
+    wishlistItems,
+    wishlistPendingIds,
+    isWishlisted,
+    toggleWishlist,
+  } = useApp();
   const { toast } = useToast();
+  const router = useRouter();
 
   const [search, setSearch] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<string>("semua");
@@ -57,11 +71,24 @@ export default function CatalogPage() {
   };
 
   const handleAddToCart = (p: ProductWithInventory, qty: number) => {
+    if (p.is_active === false) {
+      toast(`Produk "${p.name}" saat ini tidak tersedia.`, "error");
+      return;
+    }
     if (p.stock <= 0) {
       toast(`Stok "${p.name}" saat ini habis.`, "error");
       return;
     }
-    const safeQty = Math.min(qty, p.stock);
+    const existingQty = cart.find((item) => item.productId === p.id)?.quantity ?? 0;
+    const remaining = p.stock - existingQty;
+    if (remaining <= 0) {
+      toast(
+        `Jumlah "${p.name}" di keranjang sudah mencapai batas stok (${p.stock} ${p.unit}).`,
+        "warning",
+      );
+      return;
+    }
+    const safeQty = Math.min(qty, remaining);
     addToCart({
       productId: p.id,
       name: p.name,
@@ -70,8 +97,42 @@ export default function CatalogPage() {
       imageUrl: p.image_url,
       quantity: safeQty,
     });
-    toast(`Berhasil menambahkan ${safeQty} ${p.unit} ke keranjang.`, "success");
+    if (safeQty < qty) {
+      toast(
+        `Ditambahkan ${safeQty} ${p.unit} (menyesuaikan sisa stok yang tersedia).`,
+        "warning",
+      );
+    } else {
+      toast(`Berhasil menambahkan ${safeQty} ${p.unit} ke keranjang.`, "success");
+    }
     setSelectedProduct(null);
+  };
+
+  const handleToggleFavorite = async (p: ProductWithInventory) => {
+    if (!currentUser) {
+      toast("Silakan masuk terlebih dahulu untuk menambahkan produk ke wishlist.", "info");
+      router.push("/login");
+      return;
+    }
+    if (!isCustomer) {
+      toast("Fitur Wishlist hanya tersedia untuk akun pelanggan.", "error");
+      return;
+    }
+    const res = await toggleWishlist(p.id);
+    if (!res.ok) {
+      toast(res.error || "Gagal memperbarui wishlist.", "error");
+      if (res.requiresLogin || res.sessionExpired) {
+        router.push("/login");
+      }
+      return;
+    }
+    if (res.alreadyExists) {
+      toast(`"${p.name}" sudah ada di wishlist Anda.`, "info");
+    } else if (res.data?.action === "added") {
+      toast(`"${p.name}" ditambahkan ke Wishlist.`, "success");
+    } else {
+      toast(`"${p.name}" dihapus dari Wishlist.`, "info");
+    }
   };
 
   const totalCartItems = useMemo(
@@ -89,11 +150,36 @@ export default function CatalogPage() {
       title="Katalog Produk"
       subtitle="Pilihan produk makanan beku berkualitas dengan jaminan rantai dingin (-18°C)."
       actions={
-        <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+        <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
           {(isAdmin || isStaff) && (
             <Link href="/admin/products" className="btn btn-outline">
               <PlusIcon size={16} />
               Kelola Produk & Stok
+            </Link>
+          )}
+          {isCustomer && (
+            <Link href="/wishlist" className="btn btn-outline" style={{ position: "relative" }}>
+              <HeartIcon
+                size={17}
+                filled={wishlistItems.length > 0}
+                style={{ color: wishlistItems.length > 0 ? "#e11d48" : undefined }}
+              />
+              <span>Wishlist Saya</span>
+              {wishlistItems.length > 0 && (
+                <span
+                  style={{
+                    background: "#ffe4e6",
+                    color: "#e11d48",
+                    borderRadius: "999px",
+                    padding: "2px 7px",
+                    fontSize: "11px",
+                    fontWeight: 700,
+                    marginLeft: "2px",
+                  }}
+                >
+                  {wishlistItems.length}
+                </span>
+              )}
             </Link>
           )}
           <Link href="/cart" className="btn btn-primary" style={{ position: "relative" }}>
@@ -218,178 +304,18 @@ export default function CatalogPage() {
             marginBottom: "40px",
           }}
         >
-          {filtered.map((product) => {
-            const isOutOfStock = product.stock <= 0;
-            return (
-              <div
-                key={product.id}
-                className="panel"
-                style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  padding: "0",
-                  overflow: "hidden",
-                  border: "1px solid #e2e8f0",
-                  transition: "transform 0.15s ease, box-shadow 0.15s ease",
-                }}
-              >
-                {/* Product Image Frame */}
-                <div
-                  style={{
-                    position: "relative",
-                    background: "#f8fafc",
-                    height: "170px",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    borderBottom: "1px solid #f1f5f9",
-                  }}
-                >
-                  {product.image_url ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={product.image_url}
-                      alt={product.name}
-                      style={{
-                        width: "100%",
-                        height: "100%",
-                        objectFit: "cover",
-                      }}
-                      onError={(e) => {
-                        (e.target as HTMLElement).style.display = "none";
-                      }}
-                    />
-                  ) : (
-                    <SnowflakeIcon size={48} style={{ color: "#94a3b8" }} />
-                  )}
-
-                  {/* Temperature Badge */}
-                  <span
-                    style={{
-                      position: "absolute",
-                      top: "10px",
-                      left: "10px",
-                      background: "rgba(15, 23, 42, 0.8)",
-                      color: "#38bdf8",
-                      fontSize: "11px",
-                      padding: "3px 8px",
-                      borderRadius: "6px",
-                      fontWeight: 600,
-                      display: "flex",
-                      alignItems: "center",
-                      gap: "4px",
-                    }}
-                  >
-                    <ThermometerIcon size={12} />
-                    {product.storage_temp || "-18°C"}
-                  </span>
-
-                  {/* Stock Status Badge */}
-                  <span
-                    style={{
-                      position: "absolute",
-                      top: "10px",
-                      right: "10px",
-                      background: isOutOfStock ? "#fee2e2" : "#ecfdf5",
-                      color: isOutOfStock ? "#ef4444" : "#10b981",
-                      fontSize: "11px",
-                      padding: "3px 8px",
-                      borderRadius: "6px",
-                      fontWeight: 600,
-                    }}
-                  >
-                    {isOutOfStock ? "Stok Habis" : `Stok: ${product.stock}`}
-                  </span>
-                </div>
-
-                {/* Content */}
-                <div
-                  style={{
-                    padding: "16px",
-                    display: "flex",
-                    flexDirection: "column",
-                    flex: 1,
-                  }}
-                >
-                  {product.category?.name && (
-                    <span
-                      style={{
-                        fontSize: "11px",
-                        color: "#64748b",
-                        textTransform: "uppercase",
-                        fontWeight: 600,
-                        letterSpacing: "0.5px",
-                        marginBottom: "4px",
-                      }}
-                    >
-                      {product.category.name}
-                    </span>
-                  )}
-                  <h3
-                    style={{
-                      fontSize: "16px",
-                      fontWeight: 600,
-                      color: "#0f172a",
-                      marginBottom: "6px",
-                      lineHeight: 1.3,
-                    }}
-                  >
-                    {product.name}
-                  </h3>
-                  <p
-                    style={{
-                      fontSize: "12px",
-                      color: "#64748b",
-                      marginBottom: "12px",
-                      lineHeight: 1.4,
-                      display: "-webkit-box",
-                      WebkitLineClamp: 2,
-                      WebkitBoxOrient: "vertical",
-                      overflow: "hidden",
-                    }}
-                  >
-                    {product.description || `Produk makanan beku pilihan ${BUSINESS.brandName}.`}
-                  </p>
-
-                  <div
-                    style={{
-                      marginTop: "auto",
-                      display: "flex",
-                      alignItems: "baseline",
-                      justifyContent: "space-between",
-                      marginBottom: "14px",
-                    }}
-                  >
-                    <span style={{ fontSize: "17px", fontWeight: 700, color: "#0284c7" }}>
-                      {formatIDR(product.price)}
-                    </span>
-                    <span style={{ fontSize: "12px", color: "#64748b" }}>/ {product.unit}</span>
-                  </div>
-
-                  <div style={{ display: "flex", gap: "8px" }}>
-                    <button
-                      type="button"
-                      className="btn btn-outline btn-sm"
-                      style={{ flex: 1 }}
-                      onClick={() => handleOpenDetail(product)}
-                    >
-                      Detail
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-sm"
-                      style={{ flex: 1 }}
-                      disabled={isOutOfStock}
-                      onClick={() => handleAddToCart(product, 1)}
-                    >
-                      <CartIcon size={14} />
-                      {isOutOfStock ? "Habis" : "Beli"}
-                    </button>
-                  </div>
-                </div>
-              </div>
-            );
-          })}
+          {filtered.map((product) => (
+            <ProductCard
+              key={product.id}
+              product={product}
+              onViewDetail={handleOpenDetail}
+              onAddToCart={handleAddToCart}
+              showFavorite={isCustomer}
+              isFavorite={isCustomer && isWishlisted(product.id)}
+              favoritePending={wishlistPendingIds.includes(product.id)}
+              onToggleFavorite={handleToggleFavorite}
+            />
+          ))}
         </div>
       )}
 
@@ -549,7 +475,7 @@ export default function CatalogPage() {
               </div>
             )}
 
-            <div style={{ display: "flex", gap: "8px", marginTop: "12px" }}>
+            <div style={{ display: "flex", gap: "8px", marginTop: "12px", flexWrap: "wrap" }}>
               <button
                 type="button"
                 className="btn btn-ghost"
@@ -558,15 +484,35 @@ export default function CatalogPage() {
               >
                 Batal
               </button>
+              {isCustomer && (
+                <button
+                  type="button"
+                  className="btn btn-outline"
+                  disabled={wishlistPendingIds.includes(selectedProduct.id)}
+                  onClick={() => void handleToggleFavorite(selectedProduct)}
+                  style={{
+                    color: isWishlisted(selectedProduct.id) ? "#e11d48" : undefined,
+                    borderColor: isWishlisted(selectedProduct.id) ? "#fecdd3" : undefined,
+                    background: isWishlisted(selectedProduct.id) ? "#fff1f2" : undefined,
+                  }}
+                >
+                  <HeartIcon size={16} filled={isWishlisted(selectedProduct.id)} />
+                  {isWishlisted(selectedProduct.id) ? "Tersimpan di Wishlist" : "Simpan ke Wishlist"}
+                </button>
+              )}
               <button
                 type="button"
                 className="btn btn-primary"
                 style={{ flex: 2 }}
-                disabled={selectedProduct.stock <= 0}
+                disabled={selectedProduct.is_active === false || selectedProduct.stock <= 0}
                 onClick={() => handleAddToCart(selectedProduct, orderQty)}
               >
                 <CartIcon size={16} />
-                Tambah ke Keranjang
+                {selectedProduct.is_active === false
+                  ? "Tidak Tersedia"
+                  : selectedProduct.stock <= 0
+                    ? "Stok Habis"
+                    : "Tambah ke Keranjang"}
               </button>
             </div>
           </div>

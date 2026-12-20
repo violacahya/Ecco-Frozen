@@ -12,6 +12,7 @@ import {
   CartIcon,
   CloseIcon,
   DashboardIcon,
+  HeartIcon,
   LogoutIcon,
   MenuIcon,
   PackageIcon,
@@ -44,6 +45,7 @@ const CUSTOMER_NAV: NavItem[] = [
   { href: "/portal", label: "Beranda Mitra", icon: DashboardIcon },
   { href: "/portal/orders", label: "Pesanan Saya", icon: BoxIcon },
   { href: "/catalog", label: "Katalog Produk", icon: PackageIcon },
+  { href: "/wishlist", label: "Wishlist Saya", icon: HeartIcon },
   { href: "/cart", label: "Keranjang", icon: CartIcon },
   { href: "/my-orders", label: "Pesanan Online", icon: TruckIcon },
   { href: "/portal-profile", label: "Profil & Bantuan", icon: UsersIcon },
@@ -52,11 +54,14 @@ const CUSTOMER_NAV: NavItem[] = [
 const CUSTOMER_ALLOWED_PREFIXES = [
   "/portal",
   "/catalog",
+  "/wishlist",
   "/cart",
   "/checkout",
   "/my-orders",
   "/portal-profile",
 ];
+
+const CUSTOMER_ONLY_PREFIXES = ["/portal", "/wishlist"];
 
 export function AppShell({
   title,
@@ -69,19 +74,21 @@ export function AppShell({
   actions?: ReactNode;
   children: ReactNode;
 }) {
-  const { ready, currentUser, isAdmin, logout } = useApp();
+  const { ready, currentUser, isAdmin, logout, wishlistItems } = useApp();
   const router = useRouter();
   const pathname = usePathname();
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   const isCustomer = currentUser?.role === "customer";
-  const inPortal = pathname.startsWith("/portal");
+  const inCustomerOnly = CUSTOMER_ONLY_PREFIXES.some(
+    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
+  );
   const isCustomerAllowed = CUSTOMER_ALLOWED_PREFIXES.some((prefix) =>
     pathname.startsWith(prefix),
   );
   const needsRedirect =
     Boolean(currentUser) &&
-    (isCustomer ? !isCustomerAllowed : inPortal);
+    (isCustomer ? !isCustomerAllowed : inCustomerOnly);
 
   useEffect(() => {
     if (!ready) return;
@@ -91,10 +98,10 @@ export function AppShell({
     }
     if (currentUser.role === "customer" && !isCustomerAllowed) {
       router.replace("/portal");
-    } else if (currentUser.role !== "customer" && pathname.startsWith("/portal")) {
+    } else if (currentUser.role !== "customer" && inCustomerOnly) {
       router.replace("/dashboard");
     }
-  }, [ready, currentUser, pathname, router, isCustomerAllowed]);
+  }, [ready, currentUser, pathname, router, isCustomerAllowed, inCustomerOnly]);
 
   useEffect(() => {
     setSidebarOpen(false);
@@ -112,6 +119,7 @@ export function AppShell({
   }
 
   const navItems = isCustomer ? CUSTOMER_NAV : TEAM_NAV;
+  const wishlistCount = isCustomer ? wishlistItems.length : 0;
 
   return (
     <div className="app-shell">
@@ -147,16 +155,34 @@ export function AppShell({
           {navItems.filter((item) => !item.adminOnly || isAdmin).map((item) => {
             const active = pathname === item.href;
             const Icon = item.icon;
+            const isWishlistLink = isCustomer && item.href === "/wishlist";
+            const showWishlistBadge = isWishlistLink && wishlistCount > 0;
             return (
               <Link
                 key={item.href}
                 href={item.href}
                 className={cn("nav-link", active && "nav-link-active")}
                 aria-current={active ? "page" : undefined}
+                aria-label={
+                  showWishlistBadge
+                    ? `${item.label} (${wishlistCount} produk tersimpan)`
+                    : undefined
+                }
               >
-                <Icon size={19} />
+                <Icon
+                  size={19}
+                  style={
+                    isWishlistLink && wishlistCount > 0 && !active
+                      ? { color: "#fb7185" }
+                      : undefined
+                  }
+                />
                 <span>{item.label}</span>
-                {active && <span className="nav-dot" aria-hidden="true" />}
+                {showWishlistBadge ? (
+                  <span className="nav-badge nav-badge-wishlist">{wishlistCount}</span>
+                ) : active ? (
+                  <span className="nav-dot" aria-hidden="true" />
+                ) : null}
               </Link>
             );
           })}

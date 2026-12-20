@@ -162,6 +162,11 @@ lain**. Untuk akun pelanggan yang tersimpan permanen dan bisa login dari mana sa
    - Bila konfirmasi email diaktifkan di Supabase, pengguna diminta verifikasi email lebih dulu;
      data akun tetap tersimpan dan dilengkapi otomatis saat login pertama.
    - Akun demo bawaan (`admin@eccocrm.id`, dll.) tetap dapat dipakai lewat fallback localStorage.
+4. Untuk **Wishlist Saya** dengan Supabase aktif, jalankan juga migrasi
+   `supabase/migrations/20261219000000_wishlists.sql`. Migrasi ini membuat tabel `public.wishlists`
+   dengan unique constraint `(user_id, product_id)` dan RLS sehingga setiap pelanggan hanya dapat
+   melihat, menambah, dan menghapus wishlist miliknya sendiri. Tanpa Supabase aktif, wishlist
+   tersimpan di localStorage (`ecco_demo_wishlists_v1`) dan tetap dipisahkan per akun yang login.
 
 > Tanpa Supabase aktif, pesan di halaman login mengingatkan bahwa akun hanya tersimpan di browser
 > perangkat ini.
@@ -184,6 +189,7 @@ Data demo disimpan di `localStorage`:
 | `ecco_crm_expenses_v1` | Pengeluaran (`category`, `amount`, `description`, `date`, `createdBy`) |
 | `ecco_crm_suppliers_v1` | Pemasok (`name`, `contactPerson`, `phone`, `email?`, `address`, `suppliedCategories[]`, `notes?`) |
 | `ecco_crm_session_v1` | Sesi login aktif (`userId`, `loginAt`) |
+| `ecco_demo_wishlists_v1` | Wishlist mode demo per akun pelanggan (`id`, `user_id`, `product_id`, `created_at`) |
 | `ecco_crm_demo_accounts_merged_v1` | Penanda bahwa akun demo pelanggan sudah pernah digabungkan (sekali saja) |
 
 - Data demo awal otomatis dimuat saat aplikasi pertama kali dibuka.
