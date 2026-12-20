@@ -10,6 +10,7 @@ const PRIVATE_PREFIXES = [
   "/login",
   "/forgot-password",
   "/catalog",
+  "/wishlist",
   "/cart",
   "/checkout",
   "/my-orders",

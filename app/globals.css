@@ -2247,6 +2247,11 @@ a {
   color: #7dd3fc;
 }
 
+.nav-badge-wishlist {
+  background: rgba(244, 63, 94, 0.22);
+  color: #fecdd3;
+}
+
 .role-customer {
   background: var(--cyan-soft);
   color: #0e7490;

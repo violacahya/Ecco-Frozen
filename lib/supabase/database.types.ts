@@ -89,6 +89,17 @@ export interface CartItemRow {
   product?: ProductRow;
 }
 
+export interface WishlistRow {
+  id: string;
+  user_id: string;
+  product_id: string;
+  created_at: string;
+}
+
+export interface WishlistItemWithProduct extends WishlistRow {
+  product: ProductWithInventory | null;
+}
+
 export interface OrderRow {
   id: string;
   order_number: string;

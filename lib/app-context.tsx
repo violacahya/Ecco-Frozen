@@ -6,6 +6,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -54,6 +55,15 @@ import { formatPhoneDisplay, localDayKey, uid } from "./utils";
 import { BUSINESS } from "./business";
 import { getCategories, getOrders, getProducts } from "./supabase/service";
 import {
+  WISHLIST_LOGIN_REQUIRED_MSG,
+  addToWishlist,
+  clearDemoWishlistStorage,
+  getWishlistItems,
+  removeFromWishlist,
+  type WishlistResult,
+} from "./supabase/wishlist";
+import { getSupabaseBrowserClient } from "./supabase/client";
+import {
   fetchRemoteAccountSnapshot,
   isRemoteAuthAvailable,
   remoteAccountExists,
@@ -66,6 +76,7 @@ import type {
   CategoryRow,
   OrderWithItems,
   ProductWithInventory,
+  WishlistItemWithProduct,
 } from "./supabase/database.types";
 
 export interface CartItem {
@@ -357,6 +368,17 @@ interface AppContextValue {
   refreshDbProducts: () => Promise<void>;
   refreshDbOrders: () => Promise<void>;
   refreshDbCategories: () => Promise<void>;
+  wishlistItems: WishlistItemWithProduct[];
+  wishlistLoading: boolean;
+  wishlistError: string | null;
+  wishlistSessionExpired: boolean;
+  wishlistPendingIds: string[];
+  refreshWishlist: () => Promise<void>;
+  toggleWishlist: (
+    productId: string,
+  ) => Promise<WishlistResult<{ action: "added" | "removed" }>>;
+  removeWishlistItem: (productId: string) => Promise<WishlistResult>;
+  isWishlisted: (productId: string) => boolean;
   isAdmin: boolean;
   isStaff: boolean;
   isCustomer: boolean;
@@ -442,6 +464,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [dbProducts, setDbProducts] = useState<ProductWithInventory[]>([]);
   const [dbCategories, setDbCategories] = useState<CategoryRow[]>([]);
   const [dbOrders, setDbOrders] = useState<OrderWithItems[]>([]);
+  const [wishlistItems, setWishlistItems] = useState<WishlistItemWithProduct[]>([]);
+  const [wishlistLoading, setWishlistLoading] = useState(false);
+  const [wishlistError, setWishlistError] = useState<string | null>(null);
+  const [wishlistSessionExpired, setWishlistSessionExpired] = useState(false);
+  const [wishlistPendingIds, setWishlistPendingIds] = useState<string[]>([]);
+  /** Pemilik wishlist yang sedang login; mencegah respons lama menimpa akun baru. */
+  const wishlistOwnerRef = useRef<string | null>(null);
+  /** Pemilik data wishlist yang sedang ditampilkan (mencegah data akun lama berkedip). */
+  const wishlistLoadedOwnerRef = useRef<string | null>(null);
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -736,6 +767,223 @@ export function AppProvider({ children }: { children: ReactNode }) {
     () => users.find((u) => u.id === currentUserId) ?? null,
     [users, currentUserId],
   );
+  // Selalu sama dengan pemilik sesi pada render terakhir. Dipakai untuk
+  // membuang respons async milik akun sebelumnya (mis. setelah logout/ganti akun).
+  wishlistOwnerRef.current = currentUser?.id ?? null;
+
+  const clearWishlistState = useCallback(() => {
+    wishlistLoadedOwnerRef.current = null;
+    setWishlistItems([]);
+    setWishlistError(null);
+    setWishlistSessionExpired(false);
+    setWishlistPendingIds([]);
+    setWishlistLoading(false);
+  }, []);
+
+  const refreshWishlist = useCallback(async () => {
+    if (!currentUser || currentUser.role !== "customer") {
+      clearWishlistState();
+      return;
+    }
+
+    const ownerId = currentUser.id;
+    // Jangan pernah menampilkan item milik akun sebelumnya saat berganti akun.
+    if (wishlistLoadedOwnerRef.current !== ownerId) {
+      wishlistLoadedOwnerRef.current = ownerId;
+      setWishlistItems([]);
+      setWishlistPendingIds([]);
+    }
+    setWishlistLoading(true);
+    setWishlistError(null);
+    setWishlistSessionExpired(false);
+
+    try {
+      // Supabase memakai sesi auth; mode demo memakai ID akun lokal yang aktif.
+      const res = await getWishlistItems(ownerId);
+      if (wishlistOwnerRef.current !== ownerId) return;
+
+      if (res.ok && res.data) {
+        wishlistLoadedOwnerRef.current = ownerId;
+        setWishlistItems(res.data);
+        setWishlistError(null);
+        setWishlistSessionExpired(false);
+      } else {
+        setWishlistItems([]);
+        setWishlistSessionExpired(Boolean(res.sessionExpired || res.requiresLogin));
+        setWishlistError(res.error ?? "Gagal memuat daftar wishlist.");
+      }
+    } catch {
+      if (wishlistOwnerRef.current !== ownerId) return;
+      setWishlistItems([]);
+      setWishlistError("Gagal memuat daftar wishlist. Silakan coba lagi.");
+    } finally {
+      if (wishlistOwnerRef.current === ownerId) setWishlistLoading(false);
+    }
+  }, [currentUser, clearWishlistState]);
+
+  useEffect(() => {
+    if (!ready) return;
+    void refreshWishlist();
+  }, [ready, currentUser?.id, currentUser?.role, refreshWishlist]);
+
+  useEffect(() => {
+    if (!isRemoteAuthAvailable()) return;
+    const client = getSupabaseBrowserClient();
+    if (!client) return;
+
+    const { data: subscription } = client.auth.onAuthStateChange((event) => {
+      if (event === "SIGNED_OUT") {
+        setWishlistItems([]);
+        setWishlistPendingIds([]);
+        setWishlistLoading(false);
+        setWishlistSessionExpired(true);
+      }
+    });
+
+    return () => {
+      subscription.subscription.unsubscribe();
+    };
+  }, []);
+
+  const wishlistIdSet = useMemo(
+    () => new Set(wishlistItems.map((item) => item.product_id)),
+    [wishlistItems],
+  );
+
+  const isWishlisted = useCallback(
+    (productId: string) => wishlistIdSet.has(productId),
+    [wishlistIdSet],
+  );
+
+  const toggleWishlist = useCallback(
+    async (
+      productId: string,
+    ): Promise<WishlistResult<{ action: "added" | "removed" }>> => {
+      if (!currentUser || currentUser.role !== "customer") {
+        return {
+          ok: false,
+          requiresLogin: !currentUser,
+          error: !currentUser
+            ? WISHLIST_LOGIN_REQUIRED_MSG
+            : "Fitur Wishlist hanya tersedia untuk akun customer yang sedang login.",
+        };
+      }
+
+      if (wishlistPendingIds.includes(productId)) {
+        return { ok: false, error: "Permintaan sebelumnya masih diproses." };
+      }
+
+      const ownerId = currentUser.id;
+      const currentlySaved = wishlistIdSet.has(productId);
+      setWishlistPendingIds((prev) => [...prev, productId]);
+
+      try {
+        if (currentlySaved) {
+          const res = await removeFromWishlist(productId, ownerId);
+          if (wishlistOwnerRef.current !== ownerId) {
+            return { ok: false, error: "Sesi pengguna berubah. Silakan coba lagi." };
+          }
+          if (!res.ok) {
+            if (res.sessionExpired || res.requiresLogin) {
+              setWishlistItems([]);
+              setWishlistSessionExpired(true);
+              setWishlistError(res.error ?? null);
+            }
+            return {
+              ok: false,
+              error: res.error,
+              requiresLogin: res.requiresLogin,
+              sessionExpired: res.sessionExpired,
+            };
+          }
+          setWishlistItems((prev) => prev.filter((item) => item.product_id !== productId));
+          return { ok: true, data: { action: "removed" } };
+        }
+
+        const res = await addToWishlist(productId, ownerId);
+        if (wishlistOwnerRef.current !== ownerId) {
+          return { ok: false, error: "Sesi pengguna berubah. Silakan coba lagi." };
+        }
+        if (!res.ok) {
+          if (res.sessionExpired || res.requiresLogin) {
+            setWishlistItems([]);
+            setWishlistSessionExpired(true);
+            setWishlistError(res.error ?? null);
+          }
+          return {
+            ok: false,
+            error: res.error,
+            requiresLogin: res.requiresLogin,
+            sessionExpired: res.sessionExpired,
+          };
+        }
+
+        if (res.alreadyExists) {
+          await refreshWishlist();
+          return { ok: true, alreadyExists: true, data: { action: "added" } };
+        }
+
+        const matchedProduct = dbProducts.find((p) => p.id === productId) ?? null;
+        if (res.data) {
+          const row = res.data;
+          setWishlistItems((prev) => {
+            if (prev.some((item) => item.product_id === row.product_id)) return prev;
+            return [{ ...row, product: matchedProduct }, ...prev];
+          });
+        } else {
+          await refreshWishlist();
+        }
+        return { ok: true, data: { action: "added" } };
+      } finally {
+        if (wishlistOwnerRef.current === ownerId) {
+          setWishlistPendingIds((prev) => prev.filter((id) => id !== productId));
+        }
+      }
+    },
+    [currentUser, wishlistPendingIds, wishlistIdSet, dbProducts, refreshWishlist],
+  );
+
+  const removeWishlistItem = useCallback(
+    async (productId: string): Promise<WishlistResult> => {
+      if (!currentUser || currentUser.role !== "customer") {
+        return {
+          ok: false,
+          requiresLogin: !currentUser,
+          error: !currentUser
+            ? WISHLIST_LOGIN_REQUIRED_MSG
+            : "Fitur Wishlist hanya tersedia untuk akun customer yang sedang login.",
+        };
+      }
+
+      if (wishlistPendingIds.includes(productId)) {
+        return { ok: false, error: "Permintaan sebelumnya masih diproses." };
+      }
+
+      const ownerId = currentUser.id;
+      setWishlistPendingIds((prev) => [...prev, productId]);
+      try {
+        const res = await removeFromWishlist(productId, ownerId);
+        if (wishlistOwnerRef.current !== ownerId) {
+          return { ok: false, error: "Sesi pengguna berubah. Silakan coba lagi." };
+        }
+        if (!res.ok) {
+          if (res.sessionExpired || res.requiresLogin) {
+            setWishlistItems([]);
+            setWishlistSessionExpired(true);
+            setWishlistError(res.error ?? null);
+          }
+          return res;
+        }
+        setWishlistItems((prev) => prev.filter((item) => item.product_id !== productId));
+        return { ok: true };
+      } finally {
+        if (wishlistOwnerRef.current === ownerId) {
+          setWishlistPendingIds((prev) => prev.filter((id) => id !== productId));
+        }
+      }
+    },
+    [currentUser, wishlistPendingIds],
+  );
 
   const currentCustomer = useMemo(() => {
     if (!currentUser || currentUser.role !== "customer") return null;
@@ -958,8 +1206,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     // Hapus sesi Supabase (bila aktif) agar tidak dipulihkan saat aplikasi dibuka lagi.
     void signOutRemoteAccount();
     window.localStorage.removeItem(KEYS.session);
+    wishlistOwnerRef.current = null;
+    clearWishlistState();
     setCurrentUserId(null);
-  }, []);
+  }, [clearWishlistState]);
 
   const addCustomer = useCallback(
     (input: CustomerInput) => {
@@ -1588,11 +1838,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
     persistActivities(SEED_ACTIVITIES);
     persistTickets(SEED_TICKETS);
     persistCart([]);
+    clearDemoWishlistStorage();
+    wishlistOwnerRef.current = null;
+    clearWishlistState();
     setSettings(DEFAULT_SETTINGS);
     writeJSON(KEYS.settings, DEFAULT_SETTINGS);
     window.localStorage.removeItem(KEYS.session);
     setCurrentUserId(null);
   }, [
+    clearWishlistState,
     persistUsers,
     persistCustomers,
     persistOrders,
@@ -1636,6 +1890,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
     refreshDbProducts,
     refreshDbOrders,
     refreshDbCategories,
+    wishlistItems,
+    wishlistLoading,
+    wishlistError,
+    wishlistSessionExpired,
+    wishlistPendingIds,
+    refreshWishlist,
+    toggleWishlist,
+    removeWishlistItem,
+    isWishlisted,
     isAdmin: currentUser?.role === "admin",
     isStaff: currentUser?.role === "staff",
     isCustomer: currentUser?.role === "customer",
